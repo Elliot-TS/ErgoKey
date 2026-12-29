@@ -36,12 +36,10 @@ Dart keys can be used to make compact layouts with fewer, larger keys to further
 
 To type a whole word at once, swipe across its letters without lifting your thumb.
 
-## Make it yours
+## Customize 
 
-No two thumbs are the same, and neither are the ways people type. ErgoKey lets you adjust as little or as much as you like.
+**Pick it up.** Choose a pre-made design, from classic QWERTY to a compact dart key layout, and start typing.
 
-- **Start with a pre-made design.** Pick the layout that suits you and start typing.
-- **Fit it to your thumb.** Tweak a design to match your thumb size and reach.
-- **Choose your key mappings.** Select a preset, or decide what each tap and dart does.
-- **Customize your layers.** Arrange additional sets of keys and actions around the way you work.
-- **Build your own.** Use the layout editor to create a custom design by shaping the arcs and placing keys where you want them.
+**Dial it in.** Adjust the keys to your thumb, switch between right and left handed modes, and choose your character mapping.
+
+**Make it yours.** Remap every tap and dart, arrange your layers, and build a new layout from scratch.
