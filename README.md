@@ -12,7 +12,7 @@ ErgoKey is a mobile keyboard for fast, comfortable typing with one thumb.
 The keyboard is built on a curved grid that follows the arcs your thumb naturally traces. Each key sits where three arcs cross, which keeps every key comfortably within reach and makes moving between keys feel natural. Keys are spaced to help prevent mistypes.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="images/qwerty-arcs-dark.svg">
+  <!--<source media="(prefers-color-scheme: dark)" srcset="images/qwerty-arcs-dark.svg">-->
   <img src="images/qwerty-arcs-light.svg" alt="Three families of coloured arcs on the QWERTY layout, with a key position where they cross" width="630">
 </picture>
 
