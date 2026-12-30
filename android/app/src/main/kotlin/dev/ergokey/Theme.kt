@@ -70,8 +70,17 @@ object Themes {
         panel = c(0xFF1B2B23), text = c(0xFFE6F2EA), textDim = c(0xFF9DB5A8),
     )
 
+    /** The logo's own colours: slate blue-grey, a green swipe, an orange start and white end. */
+    val slate = Theme(
+        "slate", "Slate", true,
+        background = c(0xFF262D3A), key = c(0xFF47536B), keyRim = c(0xFF5F6D88), keyLit = c(0xFF3F8C74), keyText = c(0xFFFFFFFF),
+        hintLetter = c(0xFFE8ECF4), hintSymbol = c(0xFFF0A67C), chip = c(0xFF313A4A), chipText = c(0xFFE8ECF4),
+        accent = c(0xFF5DBB9B), trail = c(0xCC5DBB9B), bubble = c(0xFFFFFFFF), bubbleText = c(0xFF1E2530),
+        panel = c(0xFF2F384A), text = c(0xFFE8ECF4), textDim = c(0xFFA3AEC2),
+    )
+
     /** The themes a person can pick, after "follow the system". */
-    val all = listOf(midnight, light, black, sand, forest)
+    val all = listOf(midnight, slate, light, black, sand, forest)
 
     /** Any unknown id (including a damaged setting) gives Midnight. */
     fun byId(id: String?): Theme = all.firstOrNull { it.id == id } ?: midnight
