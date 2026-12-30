@@ -1,0 +1,8 @@
+[package]
+name = "ergokey-core"
+description = "Platform-free core of the ErgoKey keyboard: layouts, gestures, decoding"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
