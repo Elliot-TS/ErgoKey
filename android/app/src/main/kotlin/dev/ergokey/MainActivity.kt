@@ -24,6 +24,7 @@ class MainActivity : Activity() {
     private lateinit var ui: Ui
     private lateinit var theme: Theme
     private var keyboardCard: LinearLayout? = null
+    private var setupHolder: LinearLayout? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -42,6 +43,7 @@ class MainActivity : Activity() {
         col.addView(ui.text("ErgoKey", 26f, theme.text, true), ui.lp(top = 6))
         col.addView(ui.text("A keyboard for one thumb", 14f, theme.textDim), ui.lp(bottom = 14))
 
+        col.addView(LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }.also { setupHolder = it }, ui.lp())
         col.addView(tryCard(), ui.lp(bottom = 16))
         col.addView(ui.section("Keyboard"), ui.lp())
         col.addView(keyboardCard().also { keyboardCard = it }, ui.lp(bottom = 16))
@@ -65,6 +67,40 @@ class MainActivity : Activity() {
         super.onResume()
         // The picker or the fit screen may have changed the keyboard.
         keyboardCard?.let { fillKeyboard(it) }
+        fillSetup()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) fillSetup() // back from the system's keyboard list or picker
+    }
+
+    private fun imm() = getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+    private fun isEnabled() = imm().enabledInputMethodList.any { it.packageName == packageName }
+    private fun isSelected() = android.provider.Settings.Secure.getString(contentResolver, android.provider.Settings.Secure.DEFAULT_INPUT_METHOD)
+        ?.startsWith("$packageName/") == true
+
+    /** Two steps until ErgoKey is the phone's keyboard: turn it on, then choose it. The card disappears when both are done and comes back if either is undone. */
+    private fun fillSetup() {
+        val holder = setupHolder ?: return
+        holder.removeAllViews()
+        val enabled = isEnabled()
+        val selected = enabled && isSelected()
+        if (selected) return
+        val card = ui.card()
+        card.addView(ui.text("Set up ErgoKey", 18f, theme.text, true))
+        card.addView(ui.text("Two steps and it is your keyboard.", 13f, theme.textDim), ui.lp(top = 2, bottom = 10))
+        fun step(n: Int, title: String, done: Boolean, action: String?, onClick: () -> Unit) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            row.addView(ui.text(if (done) "\u2713" else "$n", 18f, if (done) theme.accent else theme.text, true).apply { contentDescription = "Step $n, " + if (done) "done" else "to do" }, LinearLayout.LayoutParams(ui.dp(28), ViewGroup.LayoutParams.WRAP_CONTENT))
+            row.addView(ui.text(title, 15f, if (done) theme.textDim else theme.text), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            if (!done && action != null) row.addView(ui.button(action, true, onClick))
+            card.addView(row, ui.lp(top = 4))
+        }
+        step(1, "Turn ErgoKey on in the keyboard list", enabled, "Open list") { startActivity(android.content.Intent(android.provider.Settings.ACTION_INPUT_METHOD_SETTINGS)) }
+        step(2, "Choose ErgoKey as your keyboard", selected, if (enabled) "Choose" else null) { imm().showInputMethodPicker() }
+        card.addView(ui.text("Android warns that any keyboard can see what you type. ErgoKey has no network access and stores no typed text; see Privacy and licences below.", 12f, theme.textDim), ui.lp(top = 10))
+        holder.addView(card, ui.lp(bottom = 16))
     }
 
     private fun tryCard(): View {
@@ -224,6 +260,7 @@ class MainActivity : Activity() {
         val card = ui.card()
         card.addView(ui.text("Private by design", 16f))
         card.addView(ui.text("ErgoKey has no network access, stores no typed text and writes no keystrokes to any log. Password fields get no suggestions, no swiping and no key highlights.", 13f, theme.textDim), ui.lp(top = 4))
+        card.addView(ui.button("Privacy and licences") { startActivity(Intent(this, AboutActivity::class.java)) }, ui.lp(top = 12))
         return card
     }
 }

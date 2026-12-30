@@ -73,8 +73,8 @@ Needs M2-10 and M2-11. Not a shape editor: keys never move.
 - M8-5 Tests: round trip, hostile edits, switching mappings keeps the fit *(done in the core and FFI; the fit is stored per keyboard, so it is untouched by a mapping change)*
 
 ## M6. Onboarding and tutorial
-- M6-1 Enable and select steps with detection and resume
-- M6-2 Privacy notice and licences screen (wordfreq CC BY-SA attribution)
+- M6-1 Enable and select steps with detection and resume *(done: a Set up card on the main screen with two steps, detected through the system's keyboard list and default keyboard, refreshed when the person returns; it disappears when ErgoKey is the chosen keyboard)*
+- M6-2 Privacy notice and licences screen (wordfreq CC BY-SA attribution) *(done: `AboutActivity`)*
 - M6-3 Tutorial and practice area generated from the active layout
 
 ## M9. Design pass: polished, not stock Android and not machine-made
