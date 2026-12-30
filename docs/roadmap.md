@@ -53,10 +53,12 @@ Order follows the **tracer bullet** idea: get a thin, real slice through every l
 
 ## M3. Adjust fit
 *Done when: scale, position and rotation can be set by hand and are respected by typing.*
-- M3-1 Core `Transform` with round-trip and property tests
-- M3-2 Shared renderer used by keyboard and fit screen
-- M3-3 Fit screen: drag, pinch, rotate; pivot toggle (corner/centre); clamping; reset
-- M3-4 Per-hand fit storage
+- M3-1 Core `Transform` with round-trip and property tests *(done: plus matrices, translation and `fitted`, which brings any fit into its limits: scale 0.5 to 2, keys at least 4.5 mm, turn at most 90° either way, every key of every layer on the screen; applying it twice changes nothing more)*
+- M3-2 Shared renderer used by keyboard and fit screen *(done: the fit screen is the keyboard view in `fitMode`; both draw through `Engine.fitMatrix`, and touches take `fitInverseMatrix` back to layout millimetres before the core sees them)*
+- M3-3 Fit screen: drag, pinch, rotate; pivot toggle (corner/centre); clamping; reset *(done: one finger drags, two fingers resize and turn, the keys' real size in millimetres is shown; there are no sliders)*
+- M3-4 Per-hand fit storage *(done: four numbers per hand in private settings; missing or non-finite values mean no fit)*
+
+The dart distance stays the same physical distance whatever the size: the core divides its threshold by the fit scale. The preview and hint angles turn with the keyboard. Still to check by hand on a phone: turning a keyboard far from upright, and the left hand's fit.
 
 ## M6. Onboarding and tutorial
 - M6-1 Enable and select steps with detection and resume

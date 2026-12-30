@@ -19,6 +19,15 @@ class HintsTest {
         near(-r.first, l.first); near(r.second, l.second)
     }
 
+    @Test fun theKeyboardsTurnIsAddedAfterMirroring() {
+        // Up (90) turned 90 degrees counter-clockwise points left, on screen as (-1, 0).
+        val up = Hints.direction(90.0, false, 90.0)
+        near(-1f, up.first); near(0f, up.second)
+        // Left hand: right (0) mirrors to 180, then a 90 degree turn points down on screen (0, +1).
+        val l = Hints.direction(0.0, true, 90.0)
+        near(0f, l.first); near(1f, l.second)
+    }
+
     @Test fun shortenCountsCodePoints() {
         assertEquals("abc", Hints.shorten("abc"))
         assertEquals("ab\u2026", Hints.shorten("abcd"))

@@ -4,12 +4,12 @@ package dev.ergokey
 object Hints {
     /**
      * The unit direction on screen of a dart. Layout angles run counter-clockwise from the right
-     * with y up; the screen's y points down; mirroring for the left hand flips x only.
+     * with y up; the screen's y points down; mirroring for the left hand turns a into 180 - a, and the fit's rotation is added after.
      */
-    fun direction(angleDegrees: Double, leftHanded: Boolean): Pair<Float, Float> {
-        val a = Math.toRadians(angleDegrees)
-        val x = Math.cos(a).toFloat()
-        return Pair(if (leftHanded) -x else x, (-Math.sin(a)).toFloat())
+    fun direction(angleDegrees: Double, leftHanded: Boolean, rotationDegrees: Double = 0.0): Pair<Float, Float> {
+        // Mirror first (180 - a), then turn with the keyboard, as the fit does.
+        val a = Math.toRadians((if (leftHanded) 180.0 - angleDegrees else angleDegrees) + rotationDegrees)
+        return Pair(Math.cos(a).toFloat(), (-Math.sin(a)).toFloat())
     }
 
     /** At most three characters (counted as whole code points), with an ellipsis when cut. */

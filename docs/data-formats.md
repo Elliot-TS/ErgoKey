@@ -60,7 +60,7 @@ One JSON file in app-private storage. Unknown fields are ignored; a missing fiel
 |---|---|
 | `activeLayout` | `preset:<id>` for bundled, `user:<id>` for imported |
 | `sensitivity` | 0 (easy) to 1 (strict); `advanced.*` overrides when non-null |
-| `fit.*` | the transform of [architecture §4](architecture.md#4-fit-transform), stored per hand; `offsetMm` is in device millimetres relative to the bottom-right (or bottom-left for left hand) corner; rotation is counter-clockwise |
+| `fit.*` | the transform of [architecture §4](architecture.md#4-fit-transform), stored per hand; `offsetMm` is in device millimetres relative to the bottom-right (or bottom-left for left hand) corner; rotation is counter-clockwise. The app keeps these as four plain numbers per hand in its private settings (`fit_r_scale`, `fit_r_rot`, `fit_r_ox`, `fit_r_oy`, and `fit_l_…`); anything missing or not finite means no fit, and every fit is brought inside its limits before use |
 
 ## Saved layouts
 

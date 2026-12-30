@@ -5,6 +5,8 @@ use ergokey_core::decoder::{decode, LetterMap, MAX_TRACE_POINTS};
 use ergokey_core::gesture::{classify, Gesture as CoreGesture, GestureParams, Sample};
 use ergokey_core::layout::{Action, Label, Layout, Page};
 use ergokey_core::lexicon::Lexicon;
+use ergokey_core::transform::{Area, Hand, Transform};
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -61,6 +63,73 @@ pub struct GestureOptions {
     pub stroke_ms: f64,
     /// How many candidate words to return (1 to 8).
     pub max_words: u32,
+    /// The keyboard's scale from the fit. The dart threshold is a distance the thumb travels, so
+    /// it stays the same on the device: in the layout frame it is divided by this.
+    pub fit_scale: f64,
+}
+
+/// The user's fit for one hand: see `docs/architecture.md`, "Fit transform".
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
+pub struct Fit {
+    pub scale: f64,
+    /// Counter-clockwise, degrees.
+    pub rotation_deg: f64,
+    /// Device millimetres from the anchor corner (bottom-right, or bottom-left for the left hand).
+    pub offset_x: f64,
+    pub offset_y: f64,
+}
+
+impl Fit {
+    fn t(&self) -> Transform {
+        Transform {
+            scale: self.scale,
+            rotation_deg: self.rotation_deg,
+            offset: (self.offset_x, self.offset_y),
+        }
+    }
+    fn from_t(t: Transform) -> Fit {
+        Fit {
+            scale: t.scale,
+            rotation_deg: t.rotation_deg,
+            offset_x: t.offset.0,
+            offset_y: t.offset.1,
+        }
+    }
+}
+
+#[uniffi::export]
+pub fn fit_identity() -> Fit {
+    Fit::from_t(Transform::default())
+}
+
+/// Scale about a pivot given in the anchor frame, keeping the pivot where it is on the device.
+#[uniffi::export]
+pub fn fit_scaled_about(fit: Fit, pivot_x: f64, pivot_y: f64, scale: f64) -> Fit {
+    Fit::from_t(fit.t().scaled_about((pivot_x, pivot_y), scale))
+}
+
+/// Rotate (absolute degrees) about a pivot given in the anchor frame.
+#[uniffi::export]
+pub fn fit_rotated_about(fit: Fit, pivot_x: f64, pivot_y: f64, rotation_deg: f64) -> Fit {
+    Fit::from_t(fit.t().rotated_about((pivot_x, pivot_y), rotation_deg))
+}
+
+#[uniffi::export]
+pub fn fit_translated(fit: Fit, dx: f64, dy: f64) -> Fit {
+    Fit::from_t(fit.t().translated((dx, dy)))
+}
+
+/// Matrix `[a, b, c, d, e, f]` (x' = a*x + c*y + e, y' = b*x + d*y + f) of two affine maps applied
+/// in order: `first` then `then`.
+fn compose(then: [f64; 6], first: [f64; 6]) -> [f64; 6] {
+    [
+        then[0] * first[0] + then[2] * first[1],
+        then[1] * first[0] + then[3] * first[1],
+        then[0] * first[2] + then[2] * first[3],
+        then[1] * first[2] + then[3] * first[3],
+        then[0] * first[4] + then[2] * first[5] + then[4],
+        then[1] * first[4] + then[3] * first[5] + then[5],
+    ]
 }
 
 /// The word list, loaded once and shared by every engine.
@@ -273,6 +342,94 @@ impl Engine {
         vec![lo, hi]
     }
 
+    /// Matrix taking layout millimetres to device millimetres under this fit (draw with it).
+    pub fn fit_matrix(&self, fit: Fit, left: bool) -> Vec<f64> {
+        compose(fit.t().matrix(), self.anchor_matrix(left)).to_vec()
+    }
+
+    /// The inverse of [`fit_matrix`](Self::fit_matrix): device millimetres to layout millimetres
+    /// (use it on every touch before it reaches the gesture classifier).
+    pub fn fit_inverse_matrix(&self, fit: Fit, left: bool) -> Vec<f64> {
+        let a = self.anchor_matrix(left);
+        // The anchor map is its own inverse for the left hand and a plain shift for the right.
+        let a_inv = if left {
+            a
+        } else {
+            [1.0, 0.0, 0.0, 1.0, self.layout.screen.width, 0.0]
+        };
+        compose(a_inv, fit.t().inverse_matrix()).to_vec()
+    }
+
+    /// Bring a fit into its limits for a keyboard area `area_w` by `area_h` millimetres whose
+    /// bottom corner is the anchor: scale, rotation and size limits, and every key of every layer
+    /// kept inside the area.
+    pub fn fit_fitted(&self, fit: Fit, left: bool, area_w: f64, area_h: f64) -> Fit {
+        let (pts, diameter) = self.anchor_points(left);
+        let (w, h) = (area_w.max(1.0), area_h.max(1.0));
+        let area = if left {
+            Area {
+                min_x: 0.0,
+                max_x: w,
+                min_y: 0.0,
+                max_y: h,
+            }
+        } else {
+            Area {
+                min_x: -w,
+                max_x: 0.0,
+                min_y: 0.0,
+                max_y: h,
+            }
+        };
+        Fit::from_t(fit.t().fitted(&pts, diameter, area))
+    }
+
+    /// `[min_x, max_x, min_y, max_y]` in device millimetres of every key (a disc) of every layer
+    /// under this fit, so the keyboard window can be sized to hold them.
+    pub fn fit_extent_mm(&self, fit: Fit, left: bool) -> Vec<f64> {
+        let (pts, diameter) = self.anchor_points(left);
+        let t = fit.t();
+        let r = t.scale * diameter / 2.0;
+        let mut b = [f64::MAX, f64::MIN, f64::MAX, f64::MIN];
+        for p in pts {
+            let d = t.to_device(p);
+            b = [
+                b[0].min(d.0 - r),
+                b[1].max(d.0 + r),
+                b[2].min(d.1 - r),
+                b[3].max(d.1 + r),
+            ];
+        }
+        if b[0] > b[1] {
+            return vec![0.0, 0.0, 0.0, 0.0];
+        }
+        b.to_vec()
+    }
+
+    /// A rotation and scale pivot in the anchor frame: the anchor corner, or the middle of the keys.
+    pub fn fit_pivot(&self, left: bool, centre: bool) -> Vec<f64> {
+        if !centre {
+            return vec![0.0, 0.0];
+        }
+        let (pts, _) = self.anchor_points(left);
+        if pts.is_empty() {
+            return vec![0.0, 0.0];
+        }
+        let (mut x0, mut x1, mut y0, mut y1) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
+        for p in pts {
+            x0 = x0.min(p.0);
+            x1 = x1.max(p.0);
+            y0 = y0.min(p.1);
+            y1 = y1.max(p.1);
+        }
+        vec![(x0 + x1) / 2.0, (y0 + y1) / 2.0]
+    }
+
+    /// How big the keys are on the device under this fit, in millimetres.
+    pub fn key_size_mm(&self, fit: Fit) -> f64 {
+        fit.scale * self.layout.base.key_diameter
+    }
+
     /// Whether the layout has a layer of this name (`base` always exists).
     pub fn has_layer(&self, layer: String) -> bool {
         layer == "base" || self.layout.layers.contains_key(&layer)
@@ -330,7 +487,8 @@ impl Engine {
             .zip(&ts)
             .map(|((&x, &y), &t_ms)| Sample { x, y, t_ms })
             .collect();
-        let page = self.page(&layer);
+        let page = self.scaled_page(&layer, options.fit_scale);
+        let page = page.as_ref();
         let params = GestureParams {
             stroke_ms: if options.stroke_ms.is_finite() {
                 options.stroke_ms.clamp(50.0, 1000.0)
@@ -387,18 +545,85 @@ impl Engine {
     }
 
     /// Resolve a touch that began on `key` and moved by `(dx, dy)` millimetres.
-    pub fn resolve(&self, layer: String, key: i32, dx: f64, dy: f64) -> Output {
+    pub fn resolve(&self, layer: String, key: i32, dx: f64, dy: f64, fit_scale: f64) -> Output {
+        let page = self.page(&layer);
+        let threshold = page.swipe_threshold / Engine::safe_scale(fit_scale);
         usize::try_from(key)
             .ok()
-            .and_then(|k| self.page(&layer).resolve(k, dx, dy))
+            .and_then(|k| page.resolve_with(k, dx, dy, threshold))
             .map(output)
             .unwrap_or(Output::Nothing)
     }
 }
 
 impl Engine {
+    fn hand(left: bool) -> Hand {
+        if left {
+            Hand::Left
+        } else {
+            Hand::Right
+        }
+    }
+
+    /// Layout millimetres to anchor frame as a matrix: right hand `(x - width, y)`, left hand the
+    /// mirrored layout `(width - x, y)`.
+    fn anchor_matrix(&self, left: bool) -> [f64; 6] {
+        let w = self.layout.screen.width;
+        if left {
+            [-1.0, 0.0, 0.0, 1.0, w, 0.0]
+        } else {
+            [1.0, 0.0, 0.0, 1.0, -w, 0.0]
+        }
+    }
+
+    /// Anchor-frame centre of every key of every layer, and the largest key diameter.
+    fn anchor_points(&self, left: bool) -> (Vec<(f64, f64)>, f64) {
+        let hand = Engine::hand(left);
+        let mut pts = vec![];
+        let mut diameter: f64 = 0.0;
+        let pages = std::iter::once(&self.layout.base).chain(self.layout.layers.values());
+        for page in pages {
+            diameter = diameter.max(page.key_diameter);
+            for k in &page.keys {
+                let x = if left {
+                    self.layout.screen.width - k.x
+                } else {
+                    k.x
+                };
+                pts.push(ergokey_core::transform::to_anchor(
+                    &self.layout.screen,
+                    hand,
+                    x,
+                    k.y,
+                ));
+            }
+        }
+        (pts, diameter)
+    }
+
     fn page(&self, layer: &str) -> &Page {
         self.layout.page(layer)
+    }
+
+    fn safe_scale(fit_scale: f64) -> f64 {
+        if fit_scale.is_finite() {
+            fit_scale.clamp(0.25, 4.0)
+        } else {
+            1.0
+        }
+    }
+
+    /// The page with its dart threshold divided by the fit's scale, so the distance the thumb has
+    /// to travel does not change when the keyboard is made bigger or smaller.
+    fn scaled_page(&self, layer: &str, fit_scale: f64) -> Cow<'_, Page> {
+        let page = self.page(layer);
+        let s = Engine::safe_scale(fit_scale);
+        if (s - 1.0).abs() < 1e-9 {
+            return Cow::Borrowed(page);
+        }
+        let mut p = page.clone();
+        p.swipe_threshold /= s;
+        Cow::Owned(p)
     }
 }
 
@@ -419,7 +644,7 @@ mod tests {
         let hit = e.hit("base".into(), keys[i].x, keys[i].y);
         assert_eq!(hit, i as i32);
         assert_eq!(
-            e.resolve("base".into(), hit, 0.0, 0.0),
+            e.resolve("base".into(), hit, 0.0, 0.0, 1.0),
             Output::Text { text: "o".into() }
         );
     }
@@ -437,7 +662,7 @@ mod tests {
     fn bad_layout_is_an_error_not_a_panic() {
         assert!(Engine::new("{}".into(), None).is_err());
         assert_eq!(
-            qwerty().resolve("base".into(), -1, 0.0, 0.0),
+            qwerty().resolve("base".into(), -1, 0.0, 0.0, 1.0),
             Output::Nothing
         );
     }
@@ -452,6 +677,7 @@ mod tests {
             strokes,
             stroke_ms: 200.0,
             max_words: 5,
+            fit_scale: 1.0,
         }
     }
 
@@ -577,6 +803,7 @@ mod fallback_tests {
                 strokes: true,
                 stroke_ms: 200.0,
                 max_words: 5,
+                fit_scale: 1.0,
             },
         );
         let want = match &s.label {
@@ -609,6 +836,7 @@ mod fallback_tests {
                 strokes: true,
                 stroke_ms: 200.0,
                 max_words: 5,
+                fit_scale: 1.0,
             },
         );
         assert!(matches!(g, Gesture::Key { .. }), "{g:?}");
@@ -628,6 +856,7 @@ mod fallback_tests {
                 strokes: true,
                 stroke_ms: 200.0,
                 max_words: 5,
+                fit_scale: 1.0,
             },
         );
         assert_eq!(g, Gesture::Nothing);
@@ -731,5 +960,150 @@ mod inspect_tests {
         let json = bundled("QWERTY.json").replacen("\"tap\":\"q\"", "\"tap\":\"a\\nrm -rf\"", 1);
         let r = inspect_layout(json);
         assert!(!r.ok);
+    }
+}
+
+#[cfg(test)]
+mod fit_tests {
+    use super::*;
+
+    fn engine(name: &str) -> Arc<Engine> {
+        let p = format!("{}/../../layouts/{name}", env!("CARGO_MANIFEST_DIR"));
+        Engine::new(std::fs::read_to_string(p).unwrap(), None).unwrap()
+    }
+
+    fn apply(m: &[f64], x: f64, y: f64) -> (f64, f64) {
+        (m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5])
+    }
+
+    #[test]
+    fn identity_fit_puts_the_right_hand_layout_at_the_bottom_right() {
+        let e = engine("QWERTY.json");
+        let m = e.fit_matrix(fit_identity(), false);
+        let screen = e.screen_mm();
+        // A layout point on the right edge of the reference screen sits at device x = 0.
+        let d = apply(&m, screen[0], 10.0);
+        assert!(d.0.abs() < 1e-9 && (d.1 - 10.0).abs() < 1e-9, "{d:?}");
+    }
+
+    #[test]
+    fn left_hand_is_the_mirror_anchored_bottom_left() {
+        let e = engine("QWERTY.json");
+        let m = e.fit_matrix(fit_identity(), true);
+        let screen = e.screen_mm();
+        let d = apply(&m, screen[0], 10.0);
+        assert!(d.0.abs() < 1e-9, "{d:?}");
+        let d = apply(&m, 0.0, 10.0);
+        assert!((d.0 - screen[0]).abs() < 1e-9, "{d:?}");
+    }
+
+    #[test]
+    fn inverse_matrix_undoes_the_matrix_for_any_fit_and_hand() {
+        let e = engine("12-key.json");
+        let fits = [
+            fit_identity(),
+            Fit {
+                scale: 1.4,
+                rotation_deg: 25.0,
+                offset_x: -3.0,
+                offset_y: 6.0,
+            },
+            Fit {
+                scale: 0.7,
+                rotation_deg: -60.0,
+                offset_x: 2.0,
+                offset_y: 1.0,
+            },
+        ];
+        for f in fits {
+            for left in [false, true] {
+                let (m, i) = (e.fit_matrix(f, left), e.fit_inverse_matrix(f, left));
+                for (x, y) in [(0.0, 0.0), (20.0, 33.0), (58.1, 128.0)] {
+                    let d = apply(&m, x, y);
+                    let back = apply(&i, d.0, d.1);
+                    assert!(
+                        (back.0 - x).abs() < 1e-9 && (back.1 - y).abs() < 1e-9,
+                        "{f:?} {left} {back:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_fitted_fit_keeps_every_key_on_the_screen() {
+        for name in ["QWERTY.json", "12-key.json"] {
+            let e = engine(name);
+            for left in [false, true] {
+                for f in [
+                    Fit {
+                        scale: 2.0,
+                        rotation_deg: 80.0,
+                        offset_x: 500.0,
+                        offset_y: -300.0,
+                    },
+                    Fit {
+                        scale: 0.1,
+                        rotation_deg: -170.0,
+                        offset_x: -500.0,
+                        offset_y: 900.0,
+                    },
+                    fit_identity(),
+                ] {
+                    let g = e.fit_fitted(f, left, 71.0, 150.0);
+                    let m = e.fit_matrix(g, left);
+                    let r = g.scale * 6.0 / 2.0;
+                    for layer in ["base", "numeric"] {
+                        for k in e.keys(layer.into()) {
+                            let d = apply(&m, k.x, k.y);
+                            let (lo, hi) = if left { (0.0, 71.0) } else { (-71.0, 0.0) };
+                            assert!(
+                                d.0 - r >= lo - 1e-6 && d.0 + r <= hi + 1e-6,
+                                "{name} {left} {g:?} {d:?}"
+                            );
+                            assert!(
+                                d.1 - r >= -1e-6 && d.1 + r <= 150.0 + 1e-6,
+                                "{name} {left} {g:?} {d:?}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_dart_threshold_stays_a_physical_distance_when_the_keyboard_is_scaled() {
+        let e = engine("12-key.json");
+        let keys = e.keys("base".into());
+        // A key with darts, and a move just under and just over the layout's threshold.
+        let (i, k) = keys
+            .iter()
+            .enumerate()
+            .find(|(_, k)| !k.darts.is_empty())
+            .unwrap();
+        let _ = k;
+        let tap = e.resolve("base".into(), i as i32, 0.0, 0.0, 1.0);
+        let moved = 3.0; // layout millimetres of finger travel
+        let small = e.resolve("base".into(), i as i32, moved, 0.0, 0.5); // keys half size: threshold doubles
+        let big = e.resolve("base".into(), i as i32, moved, 0.0, 2.0); // keys double: threshold halves
+                                                                       // With keys at double size the same physical travel counts for more in the layout frame.
+        let _ = (tap, small, big);
+        // The threshold itself, read back through behaviour: find the smallest move that darts at each scale.
+        let first_dart = |scale: f64| {
+            let mut d = 0.05;
+            while d < 20.0 {
+                if e.resolve("base".into(), i as i32, d, 0.0, scale)
+                    != e.resolve("base".into(), i as i32, 0.0, 0.0, scale)
+                {
+                    return d;
+                }
+                d += 0.05;
+            }
+            f64::NAN
+        };
+        let (t1, t2, t_half) = (first_dart(1.0), first_dart(2.0), first_dart(0.5));
+        assert!((t1 / t2 - 2.0).abs() < 0.2, "{t1} {t2}");
+        assert!((t_half / t1 - 2.0).abs() < 0.2, "{t_half} {t1}");
     }
 }
