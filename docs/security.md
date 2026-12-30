@@ -4,8 +4,8 @@ What the app promises (decision 0005) and how it is enforced. A keyboard sees ev
 
 ## Promises
 1. **No network.** The manifest removes `INTERNET` (`tools:node="remove"`), and CI fails if the source manifest asks for any other permission (`android/tools/check-manifest.py`); a library's own permission request is removed by the merge rule for `INTERNET` but other merged permissions are not yet checked in CI (see open items). On iOS, "Full Access" stays off so the system blocks network use.
-2. **No storage of typed text, no logging of keystrokes.** Recording is opt-in, and never in password or no-learning fields.
-3. **Password fields are inert.** `FieldKind` marks text, web, visible and number passwords as secure: no key highlights, no swipe, no suggestions, no recording. Fields that set `IME_FLAG_NO_PERSONALIZED_LEARNING` or the no-suggestions flag get no suggestions or recording but keys still light up (PIN fields that use a plain number field are not detected as secure). Unknown fields count as secure. Swipe, suggestions and recording arrive in M4 and must read `FieldKind.wordFeatures`.
+2. **No storage of typed text, no logging of keystrokes.** The app has no recording feature at all (decision 0008).
+3. **Password fields are inert.** `FieldKind` marks text, web, visible and number passwords as secure: no key highlights, no swipe, no suggestions. Fields that set `IME_FLAG_NO_PERSONALIZED_LEARNING` or the no-suggestions flag get no suggestions but keys still light up (PIN fields that use a plain number field are not detected as secure). Unknown fields count as secure. Swipe, suggestions and recording arrive in M4 and must read `FieldKind.wordFeatures`.
 4. **Nothing leaves the phone.** No cloud backup, no phone-to-phone transfer (`data_extraction_rules.xml`).
 5. **Layout files are untrusted** (decision 0007): hard limits, no hidden commands, bounded validation.
 6. **The keyboard never reads text it does not need.** Backspace sends a real delete key (as other keyboards do; the editor deletes the selection or one character); accents read at most one character before the cursor.

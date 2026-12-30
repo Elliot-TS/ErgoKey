@@ -27,7 +27,7 @@ Lessons carried over from the swipe research:
 
 ## Data
 
-Real recordings are needed to start M4. Existing ones live in the swipe artifact's database; the owner exports them. A QWERTY session does not exist yet and should be recorded early. Recordings are personal data: commit only with the owner's consent, otherwise keep them out of the repo.
+Real recordings are needed to start M4. The app never records swipes (decision 0008); recordings come from the swipe artifact, which the owner exports. A QWERTY session can be recorded there. Recordings are personal data: commit only with the owner's consent, otherwise keep them out of the repo.
 
 Until a real recording is approved, decoder accuracy is checked on synthetic swipes (`core/ergokey-core/tests/decoder.rs`): a path through each word's keys with Gaussian aim noise. The thresholds there are floors that guard against regressions, not claims about real users.
 

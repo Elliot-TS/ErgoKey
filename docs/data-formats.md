@@ -66,6 +66,6 @@ One JSON file in app-private storage. Unknown fields are ignored; a missing fiel
 
 Imported layouts are stored as individual files, `layouts/<id>.json`, plus a small index (`id`, display name, import date, source). The layout JSON is stored unmodified so export gives back the same bytes.
 
-## Recordings (testing and optional contribution)
+## Recordings (testing)
 
-Format defined in [research/swipe-typing/swipe-typing-testing-and-data.md](research/swipe-typing/swipe-typing-testing-and-data.md#1-recording-real-swipes) (`thumb-keyboard-recordings`). Stored only on explicit opt-in.
+Format defined in [research/swipe-typing/swipe-typing-testing-and-data.md](research/swipe-typing/swipe-typing-testing-and-data.md#1-recording-real-swipes) (`thumb-keyboard-recordings`). The keyboard never writes these (decision 0008); they are exported from the swipe artifact and kept out of git.

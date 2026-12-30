@@ -134,7 +134,7 @@ All data stays on the device. Export/import of settings is a v1 nice-to-have.
 
 - **Latency:** a tap appears in the field within one frame of release; a word swipe decodes in well under 300 ms on a mid-range phone (research baseline was about 745 ms in unoptimised JS).
 - **Accuracy targets** (to confirm on real recordings): top-5 ≥ 94% and top-1 ≥ 83% on dart words, matching the research. QWERTY has no real-user data yet; recording a session is milestone work.
-- **Privacy:** no network permission; no logging of typed text; recordings only by explicit opt-in.
+- **Privacy:** no network permission; no logging of typed text; the app never records swipes (decision 0008); test recordings come from the swipe artifact.
 - **Accessibility:** key size scalable; contrast in both themes; haptics optional.
 
 ## 11. Decisions for v1

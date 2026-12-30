@@ -4,7 +4,7 @@
 A keyboard sees everything typed, including passwords. Android warns users of this when enabling any keyboard. Trust is part of the product.
 
 ## Decision
-v1 requests no network permission, stores no typed text and logs no keystrokes. Recordings for testing exist only by explicit opt-in. Password fields get no suggestions or swipe.
+v1 requests no network permission, stores no typed text and logs no keystrokes. The app never records swipes (decision 0008). Password fields get no suggestions or swipe.
 
 ## Consequences
 - No telemetry or crash upload; bugs need user-supplied reports.

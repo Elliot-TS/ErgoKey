@@ -5,10 +5,10 @@ import android.view.inputmethod.EditorInfo
 
 /**
  * What kind of field the keyboard is typing into, decided once per field.
- * [secure] fields (passwords) get no key highlights, no swipe, no suggestions and no recording,
+ * [secure] fields (passwords) get no key highlights, no swipe and no suggestions,
  * so a screen recording or a shoulder surfer sees as little as possible (decision 0005).
  * [incognito] fields (the app asked for no learning or no suggestions) get no suggestions and
- * no recording either, but keys still light up.
+ * no suggestions either, but keys still light up.
  * Anything unknown is treated as secure.
  */
 data class FieldKind(
@@ -19,7 +19,7 @@ data class FieldKind(
     val numeric: Boolean = false,
 ) {
     /**
-     * Swipe, suggestions and recording are allowed only when neither flag is set, and the field
+     * Swipe and suggestions are allowed only when neither flag is set, and the field
      * takes ordinary prose (not an email address, web address, number or phone number, where an
      * automatic space after a word would be wrong).
      */
