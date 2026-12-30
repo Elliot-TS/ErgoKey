@@ -355,8 +355,12 @@ class ErgoKeyService : InputMethodService() {
         for (method in imm.enabledInputMethodList) {
             if (method.packageName == packageName) continue
             val voice = imm.getEnabledInputMethodSubtypeList(method, true).firstOrNull { it.mode.equals("voice", ignoreCase = true) } ?: continue
-            switchInputMethod(method.id, voice)
-            return
+            try {
+                switchInputMethod(method.id, voice)
+                return
+            } catch (_: IllegalStateException) {
+                break
+            }
         }
         android.widget.Toast.makeText(this, "No voice input is turned on in the system keyboard settings", android.widget.Toast.LENGTH_LONG).show()
     }
