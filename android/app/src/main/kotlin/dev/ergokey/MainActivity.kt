@@ -92,7 +92,7 @@ class MainActivity : Activity() {
         card.addView(ui.text("Two steps and it is your keyboard.", 13f, theme.textDim), ui.lp(top = 2, bottom = 10))
         fun step(n: Int, title: String, done: Boolean, action: String?, onClick: () -> Unit) {
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-            row.addView(ui.text(if (done) "\u2713" else "$n", 18f, if (done) theme.accent else theme.text, true), LinearLayout.LayoutParams(ui.dp(28), ViewGroup.LayoutParams.WRAP_CONTENT))
+            row.addView(ui.text(if (done) "\u2713" else "$n", 18f, if (done) theme.accent else theme.text, true).apply { contentDescription = "Step $n, " + if (done) "done" else "to do" }, LinearLayout.LayoutParams(ui.dp(28), ViewGroup.LayoutParams.WRAP_CONTENT))
             row.addView(ui.text(title, 15f, if (done) theme.textDim else theme.text), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             if (!done && action != null) row.addView(ui.button(action, true, onClick))
             card.addView(row, ui.lp(top = 4))

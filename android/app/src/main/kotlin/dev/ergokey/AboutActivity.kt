@@ -20,7 +20,7 @@ class AboutActivity : Activity() {
             WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
         )
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(ui.dp(14), ui.dp(10), ui.dp(14), ui.dp(28)) }
-        col.addView(ui.text("Privacy and licences", 24f, theme.text, true), ui.lp(top = 6, bottom = 12))
+        col.addView(ui.text("Privacy and licences", 24f, theme.text, true).apply { accessibilityHeading = true }, ui.lp(top = 6, bottom = 12))
 
         col.addView(ui.section("What ErgoKey does with what you type"), ui.lp())
         val privacy = ui.card()
@@ -44,7 +44,7 @@ class AboutActivity : Activity() {
         item("Word list", "Word frequencies come from the wordfreq project by Robyn Speer (github.com/rspeer/wordfreq). The data is licensed CC BY-SA 4.0; the list in this app is derived from it and is shared under the same licence, creativecommons.org/licenses/by-sa/4.0. Changes: the 40,000 most common words, limited to plain lowercase letters with one inner apostrophe, with web junk removed.")
         item("UniFFI", "Mozilla\u2019s binding generator, Mozilla Public License 2.0.")
         item("JNA", "Java Native Access, Apache License 2.0 (also available under LGPL 2.1).")
-        item("Rust libraries", "serde, serde_json, thiserror and others used by the core, each under MIT or Apache License 2.0.")
+        item("Rust libraries", "serde, serde_json and thiserror are used by the core, each under MIT or Apache License 2.0. The full list of Rust crates is in core/Cargo.lock in the source.")
         col.addView(lic, ui.lp())
         setContentView(ScrollView(this).apply {
             fitsSystemWindows = true
