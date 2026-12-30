@@ -54,6 +54,7 @@ class KeyboardView(
         }
     var haptics = true
     var showTrail = true
+    var showPreview = true
     var strokeMs = 200.0
 
     /** Letters are drawn as capitals while shift is on. */
@@ -168,6 +169,7 @@ class KeyboardView(
             canvas.drawText(label, cx, cy + textPaint.textSize / 3, textPaint)
         }
         drawTrail(canvas)
+        drawPreview(canvas)
         drawBand(canvas)
     }
 
@@ -203,7 +205,7 @@ class KeyboardView(
                     }
                     add(p, toMmX(e.getX(i)), toMmY(e.getY(i)), e.eventTime)
                 }
-                if (showTrail) invalidate()
+                if (showTrail || showPreview) invalidate()
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
                 val i = e.actionIndex
@@ -316,6 +318,46 @@ class KeyboardView(
             path.moveTo(toPxX(p.xs[from]), toPxY(p.ys[from]))
             for (j in from + 1 until p.xs.size) path.lineTo(toPxX(p.xs[j]), toPxY(p.ys[j]))
             canvas.drawPath(path, trailPaint)
+        }
+    }
+
+    private val bubblePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFEAF1F8.toInt() }
+    private val bubbleText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFF14181E.toInt()
+        textAlign = Paint.Align.CENTER
+    }
+
+    /** What a dart would type, in a bubble above the finger. Never shown in password fields. */
+    private fun drawPreview(canvas: Canvas) {
+        if (!showPreview || secure) return
+        for (i in 0 until presses.size()) {
+            val p = presses.valueAt(i)
+            val n = p.xs.size
+            if (n < 2) continue
+            val dx = p.xs[n - 1] - p.xs[0]
+            val dy = p.ys[n - 1] - p.ys[0]
+            val text = when (val o = engine.resolve(layer, p.key, dx, dy)) {
+                is Output.Text -> if (shifted) o.text.uppercase() else o.text
+                is Output.Accent -> o.mark + o.text
+                is Output.Backspace -> "\u232B"
+                is Output.Shift -> "\u21E7"
+                is Output.Cursor -> when (o.name) {
+                    "left" -> "\u2190"; "right" -> "\u2192"; "up" -> "\u2191"; "down" -> "\u2193"
+                    else -> o.name
+                }
+                is Output.SwitchLayer -> o.name
+                is Output.Nothing -> continue
+            }
+            if (text.isBlank()) continue
+            if (Math.hypot(dx, dy) < 1.0) continue // still a plain tap
+            val d = (diameter() * pxPerMm).toFloat()
+            bubbleText.textSize = d * 0.6f
+            val w = maxOf(d * 1.1f, bubbleText.measureText(text) + d * 0.5f)
+            val cx = toPxX(p.xs[n - 1]).coerceIn(w / 2, width - w / 2)
+            val cy = toPxY(p.ys[n - 1]) - d * 1.4f
+            val r = RectF(cx - w / 2, cy - d * 0.55f, cx + w / 2, cy + d * 0.55f)
+            canvas.drawRoundRect(r, d / 4, d / 4, bubblePaint)
+            canvas.drawText(text, cx, cy + bubbleText.textSize / 3, bubbleText)
         }
     }
 }
