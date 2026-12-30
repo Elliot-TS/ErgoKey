@@ -103,7 +103,7 @@ class KeyboardView(
         keys().forEachIndexed { i, k ->
             val cx = toPxX(k.x)
             val cy = toPxY(k.y)
-            canvas.drawCircle(cx, cy, radius * 0.92f, if (i in pressed) pressedPaint else keyPaint)
+            canvas.drawCircle(cx, cy, radius * 0.97f, if (i in pressed) pressedPaint else keyPaint)
             canvas.drawText(k.label, cx, cy + textPaint.textSize / 3, textPaint)
         }
     }
