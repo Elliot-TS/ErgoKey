@@ -46,8 +46,8 @@ Order follows the **tracer bullet** idea: get a thin, real slice through every l
 - M4-6 Record a real QWERTY session and evaluate (decision gate: lock constants)
 
 ## M5. Dart keys polish
-- M5-1 Dart preview bubble and trail drawing *(done: a bubble above the finger shows what the dart will type, a trail follows the finger; neither is drawn in password fields; both can be switched off. The bubble shows the result, not a direction, so mirroring needs nothing extra)*
-- M5-2 Accent and action labels (shift, cursor moves)
+- M5-1 Dart preview bubble and trail drawing *(done: a bubble above the finger shows what the dart will type, a trail follows a word swipe; neither is drawn in password fields; both can be switched off. The bubble shows the result, not a direction, so mirroring needs nothing extra)*
+- M5-2 Accent and action labels (shift, cursor moves) *(the preview bubble already shows them while a dart is held; key captions for them are still to do)*
 - M5-3 Field polish (number and URL fields; password handling moved to M2-7)
 - M5-4 Layers: switch layer on a `layer` action; numeric layer in `QWERTY.json` *(done)*
 
