@@ -372,35 +372,9 @@ class KeyboardView(
         val ay = (height - navInset).toFloat()
         val away = if (moved(cx, cy, ax, ay) < 4f * pxPerMm) (if (leftHanded) 45.0 else 135.0)
         else Math.toDegrees(Math.atan2(-(cy - ay).toDouble(), (cx - ax).toDouble()))
-        // Always straight away from the thumb's corner, like the key arcs; it never turns. If it would leave the view,
-        // its centre moves inward (towards the corner) just far enough, and the finger must travel before it selects.
-        val probe = Fan(items, cx, cy, pxPerMm, away)
-        val m = 1.5f * pxPerMm
-        // Keep the second ring (Aa / AA) in view too when there is one.
-        val reach = if (items.any { it.children.isNotEmpty() }) probe.outer else probe.split
-        val hasKids = items.any { it.children.isNotEmpty() }
-        val extra = if (hasKids) 20.0 else 0.0 // the second ring spreads past its parent's wedge
-        val hi = away + probe.span / 2 + extra
-        val lo = away - probe.span / 2 - extra
-        val pts = ArrayList<Pair<Float, Float>>()
-        var a = lo
-        while (a <= hi + 0.01) {
-            pts.add(Pair(cx + (reach * Math.cos(Math.toRadians(a))).toFloat(), cy - (reach * Math.sin(Math.toRadians(a))).toFloat()))
-            a += probe.span / 8
-        }
-        // The hub must stay in view too.
-        for (a2 in listOf(0.0, 90.0, 180.0, 270.0)) {
-            pts.add(Pair(cx + (probe.inner * Math.cos(Math.toRadians(a2))).toFloat(), cy - (probe.inner * Math.sin(Math.toRadians(a2))).toFloat()))
-        }
-        var left = 0f; var right = 0f; var top = 0f; var bottom = 0f
-        for ((x, y) in pts) {
-            left = maxOf(left, m - x); right = maxOf(right, x - (width - m))
-            top = maxOf(top, m - y); bottom = maxOf(bottom, y - (ay - m))
-        }
-        val dx = left - right
-        val dy = top - bottom
+        // Always straight away from the thumb's corner, like the key arcs, and always centred where the thumb pressed.
         fanOpenX = cx; fanOpenY = cy; fanArmed = false
-        return Fan(items, cx + dx, cy + dy, pxPerMm, away)
+        return Fan(items, cx, cy, pxPerMm, away)
     }
 
     /**

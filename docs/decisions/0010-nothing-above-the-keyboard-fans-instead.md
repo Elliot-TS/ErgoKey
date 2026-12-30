@@ -4,7 +4,7 @@
 A one-thumb keyboard with real-millimetre keys is already tall (the QWERTY layout is about 100 mm high). The first version put a strip above the keys with suggestion chips and a layout-switch button, which made the keyboard window taller still and covered more of the app behind it.
 
 ## Decision
-The keyboard window is the keys and a thin margin (1.5 mm), nothing more. Anything that used to live above the keys opens on demand as a **fan**: a partial pie drawn over the keys, always straight away from the thumb's anchor corner (bottom right, bottom left when left-handed), like the key arcs. It never turns; if it would leave the view its centre moves inward.
+The keyboard window is the keys and a thin margin (1.5 mm), nothing more. Anything that used to live above the keys opens on demand as a **fan**: a partial pie drawn over the keys, always straight away from the thumb's anchor corner (bottom right, bottom left when left-handed), like the key arcs. It never turns and is always centred where the thumb pressed; whatever falls outside the keyboard window is simply not drawn.
 
 - A fan is chosen by direction and lifted off: move toward an item, lift to choose it. Lifting without moving (under 2.5 mm) chooses nothing.
 - Items are segments of one ring around a hub. A second ring opens beyond an item that has children: out and then sideways picks a child, out alone picks the item. Sizes are real millimetres.
