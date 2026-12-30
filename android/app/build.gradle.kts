@@ -72,6 +72,7 @@ val copyLayouts = tasks.register<Copy>("copyLayouts") {
 android {
     namespace = "dev.ergokey"
     compileSdk = 35
+    testOptions { unitTests.isReturnDefaultValues = true }
 
     defaultConfig {
         applicationId = "dev.ergokey"
@@ -96,6 +97,7 @@ android {
 
 dependencies {
     implementation("net.java.dev.jna:jna:5.17.0@aar")
+    testImplementation("junit:junit:4.13.2")
 }
 
 tasks.named("preBuild") { dependsOn(buildCore, copyLayouts) }
