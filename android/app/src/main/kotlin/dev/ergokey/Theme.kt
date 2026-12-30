@@ -82,3 +82,35 @@ object Themes {
         return if (night) midnight else light
     }
 }
+
+/**
+ * Colours of the fan menus, derived from a theme. On a dark theme the segments are a calm raised grey with light text
+ * (a white segment would glare in low light); on a light theme they are near-white, tinted by the theme, over a darker
+ * backdrop and with a soft shadow. The selected segment is the accent. With no border, the fill and the shadow have to
+ * stand apart from the keys behind.
+ */
+class FanColours(theme: Theme) {
+    val fill: Int = if (theme.dark) mix(theme.background, theme.text, 0.15f) else mix(theme.background, 0xFFFFFFFF.toInt(), 0.88f)
+    val text: Int = theme.text
+    /** The backdrop that dims the keys while a fan is open: stronger on light themes, so near-white segments lift off. */
+    val scrim: Int = if (theme.dark) 0xA0000000.toInt() else 0x59000000
+    val hot: Int = theme.accent
+    val hotText: Int = if (contrast(0xFF10141A.toInt(), hot) >= contrast(0xFFFFFFFF.toInt(), hot)) 0xFF10141A.toInt() else 0xFFFFFFFF.toInt()
+
+    companion object {
+        fun mix(a: Int, b: Int, t: Float): Int {
+            fun ch(shift: Int) = ((((a shr shift) and 0xFF) * (1 - t)) + (((b shr shift) and 0xFF) * t)).toInt()
+            return (0xFF shl 24) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
+        }
+
+        fun luminance(c: Int): Double {
+            fun f(v: Int): Double { val x = v / 255.0; return if (x <= 0.03928) x / 12.92 else Math.pow((x + 0.055) / 1.055, 2.4) }
+            return 0.2126 * f((c shr 16) and 0xFF) + 0.7152 * f((c shr 8) and 0xFF) + 0.0722 * f(c and 0xFF)
+        }
+
+        fun contrast(a: Int, b: Int): Double {
+            val x = luminance(a); val y = luminance(b)
+            return (maxOf(x, y) + 0.05) / (minOf(x, y) + 0.05)
+        }
+    }
+}

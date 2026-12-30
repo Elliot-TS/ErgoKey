@@ -98,14 +98,16 @@ class Fan(
     private val midR2 = (ring2Inner + outer) / 2
     private val ix = FloatArray(items.size) { px(centres[it], midR1) }
     private val iy = FloatArray(items.size) { py(centres[it], midR1) }
+    private val kangle: Array<DoubleArray>
     private val kx: Array<FloatArray>
     private val ky: Array<FloatArray>
 
     init {
+        kangle = Array(items.size) { p -> childCentres(p) }
         kx = Array(items.size) { p -> FloatArray(items[p].children.size) }
         ky = Array(items.size) { p -> FloatArray(items[p].children.size) }
         for (p in items.indices) {
-            val cc = childCentres(p)
+            val cc = kangle[p]
             for (j in cc.indices) { kx[p][j] = px(cc[j], midR2); ky[p][j] = py(cc[j], midR2) }
         }
     }
@@ -147,37 +149,12 @@ class Fan(
         else -> items[parent]
     }
 
-    /** Where item [i] is drawn, in pixels. Neighbours alternate between two radii so wide labels do not collide. */
+    /** Where the label of item [i] is centred, in pixels (mid-ring). */
     fun itemX(i: Int) = ix[i]
     fun itemY(i: Int) = iy[i]
     fun childX(p: Int, j: Int) = kx[p][j]
     fun childY(p: Int, j: Int) = ky[p][j]
-    fun childAngle(p: Int, j: Int) = childCentres(p)[j]
+    fun childAngle(p: Int, j: Int) = kangle[p][j]
     fun childWedge(p: Int): Double { val m = items[p].children.size; return FanGeometry.spanFor(m, 34.0, 120.0) / maxOf(m, 2) }
 
-    fun itemCentre(i: Int): Pair<Float, Float> = Pair(ix[i], iy[i])
-
-    companion object {
-        /**
-         * Choose the facing so the whole fan stays inside the view: start away from the thumb's corner and turn
-         * in steps. [overflow] says how far (in pixels, 0 when inside) a label centre lies outside the view; the
-         * first facing with no overflow wins, otherwise the one with the least total (second-ring items count half).
-         */
-        fun facing(awayFromAnchor: Double, build: (Double) -> Fan, overflow: (Float, Float) -> Float): Fan {
-            var best: Fan? = null
-            var bestCost = Float.MAX_VALUE
-            for (off in listOf(0.0, 15.0, -15.0, 30.0, -30.0, 45.0, -45.0, 60.0, -60.0, 75.0, -75.0, 90.0, -90.0, 120.0, -120.0, 150.0, -150.0, 180.0)) {
-                val f = build(FanGeometry.norm(awayFromAnchor + off))
-                var cost = 0f
-                for (i in f.items.indices) {
-                    cost += overflow(f.itemX(i), f.itemY(i))
-                    // The second ring matters too, though a little less: it only opens on demand.
-                    for (j in f.items[i].children.indices) cost += 0.5f * overflow(f.childX(i, j), f.childY(i, j))
-                }
-                if (cost == 0f) return f
-                if (cost < bestCost) { bestCost = cost; best = f }
-            }
-            return best ?: build(awayFromAnchor)
-        }
-    }
 }

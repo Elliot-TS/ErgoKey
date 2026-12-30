@@ -226,6 +226,7 @@ class KeyboardView(
     // Layout millimetres and pixels, through the fit.
     private fun toPxX(x: Double, y: Double) = pxX(fwd[0] * x + fwd[2] * y + fwd[4])
     private fun applyTheme() {
+        fc = FanColours(theme)
         val t = theme
         keyPaint.color = t.key; pressedPaint.color = t.keyLit; rimPaint.color = t.keyRim
         textPaint.color = t.keyText; chipPaint.color = t.chip; chipTextPaint.color = t.chipText
@@ -411,24 +412,29 @@ class KeyboardView(
         // its centre moves inward (towards the corner) just far enough, and the finger must travel before it selects.
         val probe = Fan(items, cx, cy, pxPerMm, away)
         val m = 1.5f * pxPerMm
-        var dx = 0f
-        var dy = 0f
         // Keep the second ring (Aa / AA) in view too when there is one.
         val reach = if (items.any { it.children.isNotEmpty() }) probe.outer else probe.split
-        val hi = away + probe.span / 2
-        val lo = away - probe.span / 2
+        val hasKids = items.any { it.children.isNotEmpty() }
+        val extra = if (hasKids) 20.0 else 0.0 // the second ring spreads past its parent's wedge
+        val hi = away + probe.span / 2 + extra
+        val lo = away - probe.span / 2 - extra
         val pts = ArrayList<Pair<Float, Float>>()
         var a = lo
         while (a <= hi + 0.01) {
             pts.add(Pair(cx + (reach * Math.cos(Math.toRadians(a))).toFloat(), cy - (reach * Math.sin(Math.toRadians(a))).toFloat()))
             a += probe.span / 8
         }
+        // The hub must stay in view too.
+        for (a2 in listOf(0.0, 90.0, 180.0, 270.0)) {
+            pts.add(Pair(cx + (probe.inner * Math.cos(Math.toRadians(a2))).toFloat(), cy - (probe.inner * Math.sin(Math.toRadians(a2))).toFloat()))
+        }
         var left = 0f; var right = 0f; var top = 0f; var bottom = 0f
         for ((x, y) in pts) {
             left = maxOf(left, m - x); right = maxOf(right, x - (width - m))
             top = maxOf(top, m - y); bottom = maxOf(bottom, y - (ay - m))
         }
-        dx = left - right; dy = top - bottom
+        val dx = left - right
+        val dy = top - bottom
         fanOpenX = cx; fanOpenY = cy; fanArmed = false
         return Fan(items, cx + dx, cy + dy, pxPerMm, away)
     }
@@ -509,20 +515,16 @@ class KeyboardView(
         return fanArmed
     }
 
-    // The fan may have been moved inward to fit; the finger selects by how far it has moved from where it opened.
-    private fun mapX(f: Fan, x: Float) = f.cx + (x - fanOpenX)
-    private fun mapY(f: Fan, y: Float) = f.cy + (y - fanOpenY)
-
     private fun fanTouch(e: MotionEvent): Boolean {
         val f = fan ?: return true
         val idx = e.findPointerIndex(fanPointer)
         when (e.actionMasked) {
-            MotionEvent.ACTION_MOVE -> if (idx >= 0 && armed(e.getX(idx), e.getY(idx)) && f.update(mapX(f, e.getX(idx)), mapY(f, e.getY(idx)))) {
+            MotionEvent.ACTION_MOVE -> if (idx >= 0 && armed(e.getX(idx), e.getY(idx)) && f.update(e.getX(idx), e.getY(idx))) {
                 if (haptics) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                 invalidate()
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> if (e.getPointerId(e.actionIndex) == fanPointer) {
-                if (armed(e.getX(e.actionIndex), e.getY(e.actionIndex))) f.update(mapX(f, e.getX(e.actionIndex)), mapY(f, e.getY(e.actionIndex)))
+                if (armed(e.getX(e.actionIndex), e.getY(e.actionIndex))) f.update(e.getX(e.actionIndex), e.getY(e.actionIndex))
                 val chosen = f.chosen()
                 val words = fanWords
                 val isWords = fanIsWords
@@ -546,6 +548,9 @@ class KeyboardView(
     }
     private val fanTextBold = Typeface.create(Typeface.create("sans-serif-medium", Typeface.NORMAL), 700, false)
     private val fanTextNormal = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    private var fc = FanColours(Themes.midnight)
+    private var cornerEffect: CornerPathEffect? = null
+    private var cornerFor = 0f
     private val segment = Path()
     private val segBox = RectF()
 
@@ -573,40 +578,38 @@ class KeyboardView(
         segment.close()
     }
 
-    private fun drawSegment(canvas: Canvas, f: Fan, r0: Float, r1: Float, angle: Double, width: Double, hot: Boolean, marked: Boolean) {
+    private fun drawSegment(canvas: Canvas, f: Fan, r0: Float, r1: Float, angle: Double, width: Double, hot: Boolean) {
         segmentPath(f, r0, r1, angle, width)
         // The bubble colour is the theme's high-contrast one (dark on light themes, light on dark), so segments stand out without a border.
-        fanFill.color = if (hot) theme.accent else if (marked) blend(theme.bubble, theme.accent, 0.45f) else theme.bubble
+        fanFill.color = if (hot) fc.hot else fc.fill
         fanFill.alpha = if (hot) 255 else 242
         canvas.drawPath(segment, fanFill)
         fanFill.alpha = 255
     }
 
-    private fun blend(a: Int, b: Int, t: Float): Int {
-        fun ch(shift: Int) = ((((a shr shift) and 0xFF) * (1 - t)) + (((b shr shift) and 0xFF) * t)).toInt()
-        return (0xFF shl 24) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
-    }
-
     private fun drawFan(canvas: Canvas) {
         val f = fan ?: return
         // Dim the keys so the fan reads as one object.
-        canvas.drawColor((theme.background and 0x00FFFFFF) or 0xB0000000.toInt())
-        fanFill.pathEffect = CornerPathEffect(1.1f * pxPerMm)
+        canvas.drawColor(fc.scrim)
+        if (cornerEffect == null || cornerFor != pxPerMm) { cornerEffect = CornerPathEffect(1.1f * pxPerMm); cornerFor = pxPerMm }
+        fanFill.pathEffect = cornerEffect
+        fanFill.setShadowLayer(1.8f * pxPerMm, 0f, 0.6f * pxPerMm, 0x55000000)
         for (i in f.items.indices) {
-            drawSegment(canvas, f, f.ring1Inner, f.split, f.centres[i], f.wedge, i == f.parent && f.child < 0, f.items[i].marked)
+            drawSegment(canvas, f, f.ring1Inner, f.split, f.centres[i], f.wedge, i == f.parent && f.child < 0)
         }
         if (f.parent >= 0) {
             val kids = f.items[f.parent].children
             val cw = f.childWedge(f.parent)
             for (j in kids.indices) {
-                drawSegment(canvas, f, f.ring2Inner, f.outer, f.childAngle(f.parent, j), cw, j == f.child, kids[j].marked)
+                drawSegment(canvas, f, f.ring2Inner, f.outer, f.childAngle(f.parent, j), cw, j == f.child)
             }
         }
         // The hub: lifting here chooses the default.
-        fanFill.color = theme.bubble; fanFill.alpha = 242
+        fanFill.color = fc.fill; fanFill.alpha = 242
         canvas.drawCircle(f.cx, f.cy, f.inner, fanFill)
-        fanFill.color = theme.accent; fanFill.alpha = 255
+        fanFill.color = fc.hot; fanFill.alpha = 255
         canvas.drawCircle(f.cx, f.cy, 1.3f * pxPerMm, fanFill)
+        fanFill.clearShadowLayer()
         fanFill.pathEffect = null
         val len1 = f.split - f.ring1Inner
         for (i in f.items.indices) {
@@ -637,7 +640,7 @@ class KeyboardView(
         var rot = -angle
         rot = ((rot + 180.0) % 360.0 + 360.0) % 360.0 - 180.0
         if (rot > 90.0 || rot < -90.0) rot += 180.0
-        fanText.color = if (hot) (if (theme.dark) 0xFF10141A.toInt() else 0xFFFFFFFF.toInt()) else theme.bubbleText
+        fanText.color = if (hot) fc.hotText else fc.text
         canvas.save()
         canvas.translate(x, y)
         canvas.rotate(rot.toFloat())
@@ -699,6 +702,17 @@ class KeyboardView(
         textAlign = Paint.Align.CENTER
     }
 
+    /** Milliseconds spent moving: the same rule as the core's (gaps capped at 40 ms, the finger resting at the end left out). */
+    private fun movingMs(p: Press): Double {
+        val n = p.xs.size
+        val bx = p.xs[n - 1]; val by = p.ys[n - 1]
+        var last = 0
+        for (i in n - 1 downTo 0) if (Math.hypot(p.xs[i] - bx, p.ys[i] - by) > 1.0) { last = i + 1; break }
+        var ms = 0.0
+        for (i in 1..minOf(last, n - 1)) ms += (p.ts[i] - p.ts[i - 1]).coerceIn(0.0, 40.0)
+        return ms
+    }
+
     /** What a dart would type, in a bubble above the finger. Never shown in password fields. */
     private fun drawPreview(canvas: Canvas) {
         if (!showPreview || secure) return
@@ -708,8 +722,9 @@ class KeyboardView(
             if (n < 2) continue
             val dx = p.xs[n - 1] - p.xs[0]
             val dy = p.ys[n - 1] - p.ys[0]
-            // A slow move is a word swipe, not a dart: no bubble then.
-            if (strokesEnabled && p.ts[n - 1] - p.ts[0] > strokeMs) continue
+            // A slow move is a word swipe, not a dart: no bubble then. Time counts only while the finger moves, as in the
+            // core, so holding a flick in place keeps the bubble (lifting still types the dart).
+            if (strokesEnabled && movingMs(p) > strokeMs) continue
             val tap = engine.resolve(layer, p.key, 0.0, 0.0, eff.scale)
             val out = engine.resolve(layer, p.key, dx, dy, eff.scale)
             if (out == tap) continue // still a tap: nothing different to show
