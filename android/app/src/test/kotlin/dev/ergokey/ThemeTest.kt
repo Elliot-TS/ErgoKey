@@ -20,9 +20,9 @@ class ThemeTest {
         assertTrue(Themes.SYSTEM !in ids)
     }
 
-    @Test fun unknownIdsGiveMidnight() {
-        assertEquals("midnight", Themes.byId(null).id)
-        assertEquals("midnight", Themes.byId("nonsense").id)
+    @Test fun unknownIdsGiveSlate() {
+        assertEquals("slate", Themes.byId(null).id)
+        assertEquals("slate", Themes.byId("nonsense").id)
         assertEquals("sand", Themes.byId("sand").id)
     }
 

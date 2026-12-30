@@ -5,7 +5,7 @@ import android.content.res.Configuration
 
 /**
  * Colours for the keyboard, the fit screen and the settings. Pure data, so a theme can later come from
- * a file; `system` picks Midnight or Light from Android's night mode.
+ * a file; `system` picks Slate or Light from Android's night mode.
  */
 class Theme(
     val id: String,
@@ -80,15 +80,15 @@ object Themes {
     )
 
     /** The themes a person can pick, after "follow the system". */
-    val all = listOf(midnight, slate, light, black, sand, forest)
+    val all = listOf(slate, midnight, light, black, sand, forest)
 
-    /** Any unknown id (including a damaged setting) gives Midnight. */
-    fun byId(id: String?): Theme = all.firstOrNull { it.id == id } ?: midnight
+    /** Any unknown id (including a damaged setting) gives Slate, the default. */
+    fun byId(id: String?): Theme = all.firstOrNull { it.id == id } ?: slate
 
     fun resolve(context: Context, id: String?): Theme {
         if (id != SYSTEM) return byId(id)
         val night = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-        return if (night) midnight else light
+        return if (night) slate else light
     }
 }
 
