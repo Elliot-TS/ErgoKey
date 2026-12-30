@@ -162,3 +162,36 @@ fn entered_texts_cover_every_mapping() {
     let pkg = Package::parse(&t).unwrap();
     assert_eq!(pkg.entered_texts(), vec!["yes".to_string()]);
 }
+
+#[test]
+fn messages_never_carry_hidden_text() {
+    let mut pkg = Package::parse(V2).unwrap();
+    let file = pkg.mapping_json("xyz").unwrap();
+    pkg.mappings.remove("xyz");
+    let evil = file.replace(r#""a1""#, "\"\\u202e\\u200bA1\"");
+    let e = pkg.add_mapping(&evil).unwrap_err().to_string();
+    assert!(e.is_ascii(), "{e}");
+}
+
+#[test]
+fn fingerprint_notices_dart_changes_and_v1_keyboards_differ() {
+    let a = Package::parse(V2).unwrap();
+    let b = Package::parse(&V2.replace("[90,270]", "[270,90]")).unwrap();
+    assert_ne!(a.fingerprint(), b.fingerprint());
+    let q = Package::parse(&bundled("QWERTY.json")).unwrap();
+    let k = Package::parse(&bundled("12-key.json")).unwrap();
+    assert_ne!(q.id, k.id);
+}
+
+#[test]
+fn a_package_with_several_mappings_and_layers_round_trips() {
+    let pkg = Package::parse(V2).unwrap();
+    let again = Package::parse(&pkg.to_json()).unwrap();
+    assert_eq!(again, pkg);
+}
+
+#[test]
+fn deeply_nested_json_is_refused_without_a_crash() {
+    let t = format!("{}{}", "[".repeat(5000), "]".repeat(5000));
+    assert!(Package::parse(&t).is_err());
+}

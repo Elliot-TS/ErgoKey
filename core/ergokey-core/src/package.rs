@@ -25,6 +25,25 @@ pub fn valid_id(id: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
 }
 
+/// Text from a file made safe to put in a message: at most 32 visible ASCII characters.
+fn safe(s: &str) -> String {
+    let mut out: String = s
+        .chars()
+        .take(MAX_ID_CHARS)
+        .map(|c| {
+            if c.is_ascii_graphic() || c == ' ' {
+                c
+            } else {
+                '?'
+            }
+        })
+        .collect();
+    if s.chars().count() > MAX_ID_CHARS {
+        out.push_str("...");
+    }
+    out
+}
+
 fn check_id(what: &str, id: &str) -> Result<(), LayoutError> {
     if valid_id(id) {
         Ok(())
@@ -178,19 +197,23 @@ fn convert_pages(
     for (page, entries) in raw {
         let Some(geo) = geometry.page_named(&page) else {
             return Err(LayoutError::Invalid(format!(
-                "a mapping names the page \"{page}\", which the keyboard does not have"
+                "a mapping names the page \"{}\", which the keyboard does not have",
+                safe(&page)
             )));
         };
         let mut out = BTreeMap::new();
         for (id, e) in entries {
             let Some(key) = geo.keys.iter().find(|k| k.id == id) else {
                 return Err(LayoutError::Invalid(format!(
-                    "a mapping names the key \"{id}\", which page \"{page}\" does not have"
+                    "a mapping names the key \"{}\", which page \"{}\" does not have",
+                    safe(&id),
+                    safe(&page)
                 )));
             };
             if e.darts.len() > key.darts.len() {
                 return Err(LayoutError::Invalid(format!(
-                    "key \"{id}\" has {} darts but the mapping gives {} labels",
+                    "key \"{}\" has {} darts but the mapping gives {} labels",
+                    safe(&id),
                     key.darts.len(),
                     e.darts.len()
                 )));
@@ -270,7 +293,7 @@ impl Package {
         let head: Head =
             serde_json::from_str(json).map_err(|e| LayoutError::Json(e.to_string()))?;
         if head.format != "thumb-keyboard" {
-            return Err(LayoutError::WrongFormat(head.format));
+            return Err(LayoutError::WrongFormat(safe(&head.format)));
         }
         match head.version {
             1 => Ok(Package::from_layout(&Layout::parse(json)?)),
@@ -325,7 +348,7 @@ impl Package {
             .enumerate()
             .map(|(n, (name, page))| (name.clone(), convert(format!("l{}k", n + 1), page, name)))
             .collect();
-        Package {
+        let mut pkg = Package {
             id: "layout".into(),
             name: l.name.clone(),
             screen: l.screen.clone(),
@@ -333,7 +356,10 @@ impl Package {
             layers,
             mappings: BTreeMap::from([("default".to_string(), mapping)]),
             default_mapping: "default".into(),
-        }
+        };
+        // The id comes from the content, so two different v1 keyboards never share one.
+        pkg.id = format!("v1-{}", &pkg.fingerprint()[..12]);
+        pkg
     }
 
     fn parse_v2(json: &str) -> Result<Package, LayoutError> {
@@ -344,6 +370,18 @@ impl Package {
             check_name("the keyboard's name", n)?;
         }
         let g = raw.geometry;
+        check_range(
+            "keyDiameter",
+            g.key_diameter,
+            MIN_KEY_DIAMETER_MM,
+            MAX_KEY_DIAMETER_MM,
+        )?;
+        check_range(
+            "swipeThreshold",
+            g.swipe_threshold,
+            0.0,
+            MAX_SWIPE_THRESHOLD_MM,
+        )?;
         check_range("screen width", g.screen.width, 1.0, 2.0 * MAX_COORD_MM)?;
         check_range("screen height", g.screen.height, 1.0, 2.0 * MAX_COORD_MM)?;
         if g.pages.len() > MAX_LAYERS + 1 {
@@ -463,7 +501,7 @@ impl Package {
         let m = self
             .mappings
             .get(id)
-            .ok_or_else(|| LayoutError::Invalid(format!("no mapping \"{id}\"")))?;
+            .ok_or_else(|| LayoutError::Invalid(format!("no mapping \"{}\"", safe(id))))?;
         let build = |name: &str, p: &GeoPage| -> Page {
             let entries = m.pages.get(name);
             Page {
@@ -507,16 +545,27 @@ impl Package {
         })
     }
 
-    /// A short fingerprint of the key ids, page by page, in order with their dart counts. A
-    /// mapping file carries it, and is refused for a keyboard whose fingerprint differs.
+    /// A fingerprint of what a mapping's labels refer to: every page, key id and dart angle (to
+    /// 0.1 degree), length-prefixed so names cannot run into each other. A mapping file carries it
+    /// and is refused for a keyboard whose fingerprint differs. It guards against mistakes (the
+    /// wrong keyboard, reordered darts), not against a deliberate forgery; the mapping is checked
+    /// by the same limits either way.
     pub fn fingerprint(&self) -> String {
         let mut h: u64 = 0xcbf29ce484222325;
+        let mut feed = |bytes: &[u8]| {
+            for b in (bytes.len() as u32).to_le_bytes().iter().chain(bytes) {
+                h ^= *b as u64;
+                h = h.wrapping_mul(0x100000001b3);
+            }
+        };
         for (page, p) in self.pages() {
+            feed(page.as_bytes());
             for k in &p.keys {
-                for b in format!("{page}/{}/{};", k.id, k.darts.len()).bytes() {
-                    h ^= b as u64;
-                    h = h.wrapping_mul(0x100000001b3);
+                feed(k.id.as_bytes());
+                for a in &k.darts {
+                    feed(&((a * 10.0).round() as i64).to_le_bytes());
                 }
+                feed(b";");
             }
         }
         format!("{h:016x}")
@@ -529,7 +578,7 @@ impl Package {
         let head: Head =
             serde_json::from_str(json).map_err(|e| LayoutError::Json(e.to_string()))?;
         if head.format != "thumb-keyboard-mapping" {
-            return Err(LayoutError::WrongFormat(head.format));
+            return Err(LayoutError::WrongFormat(safe(&head.format)));
         }
         if head.version != 1 {
             return Err(LayoutError::UnsupportedVersion(head.version));
@@ -546,7 +595,7 @@ impl Package {
         if self.mappings.contains_key(&raw.id) {
             return Err(LayoutError::Invalid(format!(
                 "there is already a mapping \"{}\"",
-                raw.id
+                safe(&raw.id)
             )));
         }
         if self.mappings.len() >= MAX_MAPPINGS {
@@ -636,7 +685,13 @@ impl Package {
     /// with the mapping they are in.
     pub fn validate(&self) -> ValidationReport {
         let mut r = ValidationReport::default();
-        for (id, m) in &self.mappings {
+        // Problems of the geometry alone repeat for every mapping: report them once, with the default.
+        let mut geometry_issues = BTreeSet::new();
+        let order: Vec<_> = std::iter::once(&self.default_mapping)
+            .chain(self.mappings.keys().filter(|k| **k != self.default_mapping))
+            .collect();
+        for id in order {
+            let m = &self.mappings[id];
             let Ok(layout) = self.layout(Some(id)) else {
                 continue;
             };
@@ -646,8 +701,10 @@ impl Package {
                 format!("mapping \"{id}\": ")
             };
             for i in layout.validate().issues {
-                // Geometry problems repeat for every mapping: report them once, with the default.
-                if tag.is_empty() || !is_geometry_issue(&i.message) {
+                if tag.is_empty() {
+                    geometry_issues.insert(i.message.clone());
+                }
+                if tag.is_empty() || !geometry_issues.contains(&i.message) {
                     r.add(i.severity, format!("{tag}{}", i.message));
                 }
             }
@@ -681,8 +738,4 @@ impl Package {
         }
         out.into_iter().collect()
     }
-}
-
-fn is_geometry_issue(m: &str) -> bool {
-    m.contains("overlap") || m.contains("darts only") || m.contains("has no keys")
 }
