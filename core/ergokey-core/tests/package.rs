@@ -381,3 +381,46 @@ fn a_held_backspace_deletes_a_word_by_default() {
         }
     }
 }
+
+#[test]
+fn every_action_id_round_trips_through_ids_and_files() {
+    let ids = [
+        "backspace",
+        "shift",
+        "left",
+        "right",
+        "up",
+        "down",
+        "home",
+        "end",
+        "pageUp",
+        "pageDown",
+        "menu",
+        "deleteWord",
+        "selectAll",
+        "cut",
+        "copy",
+        "paste",
+        "undo",
+        "redo",
+        "capsLock",
+        "nextKeyboard",
+        "hideKeyboard",
+        "layer:base",
+    ];
+    let mut pkg = Package::parse(V2).unwrap();
+    pkg.duplicate_mapping("abc", "mine", "Mine").unwrap();
+    for id in ids {
+        let a = Action::from_id(id).unwrap_or_else(|| panic!("{id}"));
+        assert_eq!(a.id(), id);
+        pkg.set_slot("mine", "base", "a2", Slot::Hold, Label::Action(a.clone()))
+            .unwrap();
+        let again = Package::parse(&pkg.to_json()).unwrap();
+        assert_eq!(
+            again.layout(Some("mine")).unwrap().base.keys[1].hold,
+            Some(Label::Action(a)),
+            "{id}"
+        );
+    }
+    assert!(Action::from_id("nonsense").is_none());
+}

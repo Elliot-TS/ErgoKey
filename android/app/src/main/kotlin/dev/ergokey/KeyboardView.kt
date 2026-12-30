@@ -695,6 +695,7 @@ class KeyboardView(
                 is Output.SwitchLayer -> out.name
                 is Output.Menu -> "\u2261"
                 is Output.DeleteWord -> "\u232B\u232B"
+                is Output.Command -> if (out.name == "capsLock") "\u21EA" else out.name.take(5)
                 is Output.Nothing -> continue
             }
             val text = if (raw.length > 6) raw.take(5) + "\u2026" else raw

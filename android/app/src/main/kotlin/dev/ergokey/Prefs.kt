@@ -110,6 +110,10 @@ object Prefs {
     fun markEatsSpace(context: Context) = prefs(context).getBoolean("mark_eats_space", true)
     fun setMarkEatsSpace(context: Context, v: Boolean) = prefs(context).edit().putBoolean("mark_eats_space", v).apply()
 
+    /** Two spaces after a letter or digit give a full stop and a space. */
+    fun doubleSpacePeriod(context: Context) = prefs(context).getBoolean("double_space_period", true)
+    fun setDoubleSpacePeriod(context: Context, v: Boolean) = prefs(context).edit().putBoolean("double_space_period", v).apply()
+
     fun swipeTyping(context: Context) = prefs(context).getBoolean("swipe_typing", true)
     fun setSwipeTyping(context: Context, v: Boolean) = prefs(context).edit().putBoolean("swipe_typing", v).apply()
 
