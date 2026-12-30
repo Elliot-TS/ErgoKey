@@ -58,12 +58,24 @@ class FitActivity : Activity() {
             addView(ui.button("Reset") { keyboard.fit = fitIdentity(); refresh() }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = ui.dp(8) })
             addView(ui.button("Done", true) { finish() }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         }
+        val steps = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            fun step(label: String, desc: String, scale: Double, turn: Double) = addView(
+                ui.button(label) { keyboard.nudge(scale, turn) }.apply { contentDescription = desc; minWidth = 0; minimumWidth = 0 },
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = ui.dp(6) },
+            )
+            step("\u2212", "Smaller", 1 / 1.05, 0.0)
+            step("+", "Larger", 1.05, 0.0)
+            step("\u21BA", "Turn left", 1.0, 3.0)
+            step("\u21BB", "Turn right", 1.0, -3.0)
+        }
         val top = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad * 2, pad, 0)
             addView(ui.text(if (this@FitActivity.left) "Adjust fit (left hand)" else "Adjust fit (right hand)", 22f, theme.text, true).apply { isAccessibilityHeading = true })
             addView(ui.text("Drag to move. Pinch and twist, or drag a corner to resize and the round handle to turn.", 13f, theme.textDim), ui.lp(top = 2, bottom = 8))
             addView(readout, ui.lp(bottom = 8))
+            addView(steps, ui.lp(bottom = 8))
             addView(buttons)
         }
         val root = FrameLayout(this).apply {
