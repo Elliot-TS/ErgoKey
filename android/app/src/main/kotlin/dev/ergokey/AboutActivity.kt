@@ -26,7 +26,7 @@ class AboutActivity : Activity() {
         val privacy = ui.card()
         for (line in listOf(
             "It has no network access. The app does not ask Android for the internet permission, so it cannot send anything anywhere.",
-            "It stores no typed text and writes no keystrokes to any log. There is no recording feature.",
+            "It stores no typed text and writes no keystrokes to any log. There is no recording feature. The one list it keeps is your personal dictionary: words you taught it, kept on this phone only, shown in the app where you can remove them.",
             "Password fields, and fields it cannot recognise, get no suggestions, no word swiping, no key highlights and no preview.",
             "It reads only a character or two before the cursor, to place spaces and combine accents, and never keeps what it read.",
             "Your keyboard shape, fit, mappings and settings stay on this phone and are left out of backups.",

@@ -10,6 +10,10 @@ pub const MAX_LEXICON_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_WORDS: usize = 120_000;
 /// Longest word kept, in letters.
 pub const MAX_WORD_LEN: usize = 32;
+/// Most words in a personal dictionary.
+pub const MAX_PERSONAL: usize = 2000;
+/// Frequency (Zipf times 10) given to a personal word: an ordinary word, so a word you taught beats a rare one.
+pub const PERSONAL_ZIPF10: u32 = 55;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Entry {
@@ -57,6 +61,44 @@ impl Lexicon {
             });
         }
         Lexicon { entries }
+    }
+
+    /// The words of a personal dictionary file, one per line: valid, at least two letters, no repeats, at most
+    /// `MAX_PERSONAL`. Anything else is skipped.
+    pub fn parse_personal(text: &str) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        if text.len() > MAX_PERSONAL * (MAX_WORD_LEN + 2) {
+            return out;
+        }
+        for line in text.lines() {
+            let w = line.trim();
+            if out.len() >= MAX_PERSONAL {
+                break;
+            }
+            if w.len() >= 2 && valid_word(w) && !out.iter().any(|x| x == w) {
+                out.push(w.to_string());
+            }
+        }
+        out
+    }
+
+    /// This lexicon plus personal words (a word already present keeps the higher frequency).
+    pub fn with_personal(&self, personal: &[String]) -> Lexicon {
+        let mut entries = self.entries.clone();
+        for w in personal {
+            match entries.iter_mut().find(|e| &e.word == w) {
+                Some(e) => e.zipf = e.zipf.max(PERSONAL_ZIPF10 as f32 / 10.0),
+                None => entries.push(Entry {
+                    word: w.clone(),
+                    zipf: PERSONAL_ZIPF10 as f32 / 10.0,
+                }),
+            }
+        }
+        Lexicon { entries }
+    }
+
+    pub fn contains(&self, word: &str) -> bool {
+        self.entries.iter().any(|e| e.word == word)
     }
 
     pub fn len(&self) -> usize {

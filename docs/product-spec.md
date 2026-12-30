@@ -8,7 +8,7 @@ A system keyboard for fast, comfortable one-thumb typing on a curved key grid, w
 
 **Out of scope for v1** (see [roadmap](roadmap.md) for later):
 - In-app layout editor, character mapping editor, shape editing. Layouts and mappings come from the designer artifact, imported as JSON.
-- On-device learning of the user's typing style.
+- On-device learning of the user's typing style (frequencies, next words). Only the personal dictionary of words taught by hand or by correcting a swipe exists (decision 0011).
 - Context language model, emoji, clipboard, voice, themes beyond light/dark/system, languages other than English.
 - Cloud anything. The app requests no network permission in v1.
 

@@ -14,5 +14,6 @@ Short notes capturing a decision, why, and what would make us reconsider. They e
 | [0008](0008-the-app-never-records-swipes.md) | The app never records swipes |
 | [0009](0009-geometry-mapping-and-settings-are-separate.md) | Geometry, mapping and settings are separate things |
 | [0010](0010-nothing-above-the-keyboard-fans-instead.md) | Nothing above the keyboard; fans instead |
+| [0011](0011-a-personal-dictionary-stays-on-the-phone.md) | A personal dictionary that stays on the phone |
 
 Template: Context · Decision · Consequences · Revisit when.
