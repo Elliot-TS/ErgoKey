@@ -519,8 +519,67 @@ class KeyboardView(
     private val fanText = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
     private val fanBox = RectF()
 
-    private fun fanChip(canvas: Canvas, label: String, x: Float, y: Float, hot: Boolean, marked: Boolean) {
-        fanText.textSize = 3.3f * pxPerMm
+    private val petal = Path()
+    private val petalBox = RectF()
+
+    /** One petal: the ring sector between [r0] and [r1] centred on [angle] (our angles: counter-clockwise, y up). */
+    private fun petalPath(f: Fan, r0: Float, r1: Float, angle: Double, width: Double) {
+        val w = (width - 3.0).toFloat() // a thin gap between neighbours
+        val start = (-(angle + w / 2.0)).toFloat() // Android measures clockwise on screen
+        petal.reset()
+        petalBox.set(f.cx - r1, f.cy - r1, f.cx + r1, f.cy + r1)
+        petal.arcTo(petalBox, start, w)
+        petalBox.set(f.cx - r0, f.cy - r0, f.cx + r0, f.cy + r0)
+        petal.arcTo(petalBox, start + w, -w)
+        petal.close()
+    }
+
+    private fun drawPetal(canvas: Canvas, f: Fan, r0: Float, r1: Float, angle: Double, width: Double, hot: Boolean, marked: Boolean) {
+        petalPath(f, r0, r1, angle, width)
+        fanFill.color = if (hot) theme.accent else theme.chip
+        fanFill.alpha = if (hot) 235 else 215
+        canvas.drawPath(petal, fanFill)
+        fanFill.alpha = 255
+        fanRing.color = if (hot || marked) theme.accent else (theme.chipText and 0x00FFFFFF) or 0x40000000
+        fanRing.strokeWidth = maxOf(1.5f, (if (marked) 0.5f else 0.25f) * pxPerMm)
+        canvas.drawPath(petal, fanRing)
+    }
+
+    private fun drawFan(canvas: Canvas) {
+        val f = fan ?: return
+        // Dim the keys so the fan reads as one object.
+        canvas.drawColor((theme.background and 0x00FFFFFF) or 0xB0000000.toInt())
+        // Petals first (a line from the centre to each label), then the labels on top.
+        for (i in f.items.indices) {
+            drawPetal(canvas, f, f.inner, f.itemRadius(i), f.centres[i], f.wedge, i == f.parent && f.child < 0, f.items[i].marked)
+        }
+        if (f.parent >= 0) {
+            val kids = f.items[f.parent].children
+            val cw = f.childWedge(f.parent)
+            for (j in kids.indices) {
+                drawPetal(canvas, f, f.split_, f.childRadius(f.parent, j), f.childAngle(f.parent, j), cw, j == f.child, kids[j].marked)
+            }
+        }
+        // The centre: lifting here chooses the default.
+        fanFill.color = theme.chip; fanFill.alpha = 240
+        canvas.drawCircle(f.cx, f.cy, f.inner, fanFill)
+        fanFill.alpha = 255
+        fanRing.color = theme.accent; fanRing.strokeWidth = maxOf(2f, 0.5f * pxPerMm)
+        canvas.drawCircle(f.cx, f.cy, f.inner, fanRing)
+        fanFill.color = theme.accent
+        canvas.drawCircle(f.cx, f.cy, 1.2f * pxPerMm, fanFill)
+        for (i in f.items.indices) {
+            fanLabel(canvas, f.items[i].label, f.itemX(i), f.itemY(i), i == f.parent && f.child < 0)
+        }
+        if (f.parent >= 0) {
+            val kids = f.items[f.parent].children
+            for (j in kids.indices) fanLabel(canvas, kids[j].label, f.childX(f.parent, j), f.childY(f.parent, j), j == f.child)
+        }
+    }
+
+    /** A label at the end of a petal, on a small plate so it reads over any key. */
+    private fun fanLabel(canvas: Canvas, label: String, x: Float, y: Float, hot: Boolean) {
+        fanText.textSize = 3.4f * pxPerMm
         val w = maxOf(fanText.measureText(label) + 3f * pxPerMm, 8f * pxPerMm)
         val h = 5.8f * pxPerMm
         val m = 1.5f * pxPerMm
@@ -530,38 +589,13 @@ class KeyboardView(
         fanBox.set(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
         fanFill.color = if (hot) theme.accent else theme.chip
         canvas.drawRoundRect(fanBox, h / 2, h / 2, fanFill)
-        if (marked && !hot) {
-            fanRing.color = theme.accent; fanRing.strokeWidth = maxOf(1.5f, 0.5f * pxPerMm)
-            canvas.drawRoundRect(fanBox, h / 2, h / 2, fanRing)
-        }
+        fanRing.color = if (hot) theme.accent else (theme.chipText and 0x00FFFFFF) or 0x55000000
+        fanRing.strokeWidth = maxOf(1.5f, 0.25f * pxPerMm)
+        canvas.drawRoundRect(fanBox, h / 2, h / 2, fanRing)
         fanText.color = if (hot) (if (theme.dark) 0xFF10141A.toInt() else 0xFFFFFFFF.toInt()) else theme.chipText
+        fanText.isFakeBoldText = hot
         canvas.drawText(label, cx, cy + fanText.textSize / 3, fanText)
-    }
-
-    private fun drawFan(canvas: Canvas) {
-        val f = fan ?: return
-        // Dim the keys so the fan reads, then the dead zone where lifting chooses the default.
-        canvas.drawColor((theme.background and 0x00FFFFFF) or 0xAA000000.toInt())
-        fanRing.color = theme.accent; fanRing.strokeWidth = maxOf(2f, 0.6f * pxPerMm)
-        fanRing.alpha = 120
-        canvas.drawCircle(f.cx, f.cy, f.inner, fanRing)
-        fanRing.alpha = 255
-        for (i in f.items.indices) {
-            val x = f.itemX(i)
-            val y = f.itemY(i)
-            val hot = i == f.parent
-            if (hot) {
-                fanRing.color = theme.accent; fanRing.strokeWidth = maxOf(2f, 0.5f * pxPerMm)
-                canvas.drawLine(f.cx, f.cy, x, y, fanRing)
-            }
-            fanChip(canvas, f.items[i].label, x, y, hot && f.child < 0, f.items[i].marked)
-        }
-        if (f.parent >= 0) {
-            val kids = f.items[f.parent].children
-            for (j in kids.indices) {
-                fanChip(canvas, kids[j].label, f.childX(f.parent, j), f.childY(f.parent, j), j == f.child, kids[j].marked)
-            }
-        }
+        fanText.isFakeBoldText = false
     }
 
     private fun add(p: Press, x: Double, y: Double, t: Long) {

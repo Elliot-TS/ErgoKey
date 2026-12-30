@@ -31,3 +31,7 @@ Two fans exist now:
 
 ## Revisit when
 Testing on phones shows the hold or pause time collides with normal typing, or the fan is hard to read on small phones.
+
+## Look
+
+The fan is drawn as one pie, not loose chips: a centre disc (lifting there chooses the default), a petal (ring sector) from the disc out to each label, the selected petal filled with the theme accent, and the second ring in the same style. The keys behind are dimmed. Labels sit on small plates at the petal ends so they read over any key.

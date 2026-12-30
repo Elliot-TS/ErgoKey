@@ -92,20 +92,25 @@ class Fan(
     // Positions are worked out once, so drawing a frame allocates nothing.
     private val ix = FloatArray(items.size)
     private val iy = FloatArray(items.size)
+    private val ir = FloatArray(items.size)
+    private val kr: Array<FloatArray>
     private val kx: Array<FloatArray>
     private val ky: Array<FloatArray>
 
     init {
         for (i in items.indices) {
             val r = ringR + if (items.size > 2 && i % 2 == 1) stagger else 0f
+            ir[i] = r
             ix[i] = px(centres[i], r); iy[i] = py(centres[i], r)
         }
         kx = Array(items.size) { p -> FloatArray(items[p].children.size) }
         ky = Array(items.size) { p -> FloatArray(items[p].children.size) }
+        kr = Array(items.size) { p -> FloatArray(items[p].children.size) }
         for (p in items.indices) {
             val cc = childCentres(p)
             for (j in cc.indices) {
                 val r = childR + if (cc.size > 2 && j % 2 == 1) stagger else 0f
+                kr[p][j] = r
                 kx[p][j] = px(cc[j], r); ky[p][j] = py(cc[j], r)
             }
         }
@@ -153,6 +158,13 @@ class Fan(
     fun itemY(i: Int) = iy[i]
     fun childX(p: Int, j: Int) = kx[p][j]
     fun childY(p: Int, j: Int) = ky[p][j]
+    /** Radius and angle of an item's label, and the angular width of a petal, for drawing the pie. */
+    fun itemRadius(i: Int) = ir[i]
+    fun childRadius(p: Int, j: Int) = kr[p][j]
+    fun childAngle(p: Int, j: Int) = childCentres(p)[j]
+    fun childWedge(p: Int): Double { val m = items[p].children.size; return FanGeometry.spanFor(m, 34.0, 120.0) / maxOf(m, 2) }
+    val split_ get() = split
+
     fun itemCentre(i: Int): Pair<Float, Float> = Pair(ix[i], iy[i])
 
     companion object {
