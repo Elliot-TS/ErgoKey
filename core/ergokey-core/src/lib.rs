@@ -3,6 +3,7 @@
 //! No module here may depend on Android or iOS APIs; all input is passed in.
 
 pub mod layout;
+pub mod transform;
 
 /// Crate version, for diagnostics in the shells.
 pub fn version() -> &'static str {
