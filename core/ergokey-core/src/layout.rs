@@ -127,6 +127,8 @@ pub enum Action {
     PageDown,
     /// Open the menu fan (alternative words, Fit, Settings).
     Menu,
+    /// Delete the word before the cursor.
+    DeleteWord,
     /// Switch to the named layer; `"base"` is the top-level keys.
     Layer(String),
 }
@@ -151,8 +153,8 @@ pub struct Key {
     pub y: f64,
     pub tap: Label,
     pub swipes: Vec<Swipe>,
-    /// What holding the key does: `None` is the default (a space key opens the menu, every other key does
-    /// nothing), `Some(Label::None)` is nothing at all.
+    /// What holding the key does: `None` is the default (a space key opens the menu, a backspace key deletes
+    /// the last word, every other key does nothing), `Some(Label::None)` is nothing at all.
     pub hold: Option<Label>,
 }
 
@@ -162,6 +164,9 @@ impl Key {
         match &self.hold {
             Some(l) => l.clone(),
             None if self.tap == Label::Text(" ".into()) => Label::Action(Action::Menu),
+            None if self.tap == Label::Action(Action::Backspace) => {
+                Label::Action(Action::DeleteWord)
+            }
             None => Label::None,
         }
     }
@@ -182,6 +187,7 @@ impl Action {
             Action::PageUp => "pageUp".into(),
             Action::PageDown => "pageDown".into(),
             Action::Menu => "menu".into(),
+            Action::DeleteWord => "deleteWord".into(),
             Action::Layer(n) => format!("layer:{n}"),
         }
     }
@@ -199,6 +205,7 @@ impl Action {
             "pageUp" => Action::PageUp,
             "pageDown" => Action::PageDown,
             "menu" => Action::Menu,
+            "deleteWord" => Action::DeleteWord,
             other => Action::Layer(other.strip_prefix("layer:")?.to_string()),
         })
     }
@@ -351,6 +358,7 @@ pub(crate) fn convert_label(raw: Option<RawLabel>) -> Result<Label, LayoutError>
             "pageUp" => Action::PageUp,
             "pageDown" => Action::PageDown,
             "menu" => Action::Menu,
+            "deleteWord" => Action::DeleteWord,
             "layer" => {
                 let name = layer.ok_or_else(|| {
                     LayoutError::Invalid("layer action without a \"layer\" name".into())

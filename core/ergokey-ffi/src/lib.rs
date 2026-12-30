@@ -41,6 +41,8 @@ pub enum Output {
     },
     /// Open the menu fan.
     Menu,
+    /// Delete the word before the cursor.
+    DeleteWord,
 }
 
 /// What a finished touch produced.
@@ -194,6 +196,7 @@ fn output(label: &Label) -> Output {
             Action::PageUp => cursor("pageUp"),
             Action::PageDown => cursor("pageDown"),
             Action::Menu => Output::Menu,
+            Action::DeleteWord => Output::DeleteWord,
         },
     }
 }
@@ -219,6 +222,7 @@ fn caption(layout: &Layout, label: &Label) -> String {
             .and_then(|p| p.name.clone())
             .unwrap_or_else(|| n.clone()),
         Label::Action(Action::Menu) => "≡".into(),
+        Label::Action(Action::DeleteWord) => "⌫⌫".into(),
         Label::Action(_) => "·".into(),
     }
 }
@@ -1522,6 +1526,7 @@ impl MappingEditor {
             ("backspace", "Backspace"),
             ("shift", "Shift"),
             ("menu", "Menu"),
+            ("deleteWord", "Delete word"),
             ("left", "Cursor left"),
             ("right", "Cursor right"),
             ("up", "Cursor up"),

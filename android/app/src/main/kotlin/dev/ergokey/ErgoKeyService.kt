@@ -125,6 +125,7 @@ class ErgoKeyService : InputMethodService() {
         oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int, candidatesStart: Int, candidatesEnd: Int,
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        selecting = newSelStart != newSelEnd
         if (lastWord == null) return
         if (newSelStart != newSelEnd) {
             clearSwipe()
@@ -247,7 +248,7 @@ class ErgoKeyService : InputMethodService() {
 
     private fun onOutput(out: Output) {
         val ic = currentInputConnection ?: return
-        if (out !is Output.Shift && out !is Output.Backspace) clearSwipe()
+        if (out !is Output.Shift && out !is Output.Backspace && out !is Output.DeleteWord) clearSwipe()
         when (out) {
             is Output.Text -> {
                 if (out.text == "\n") {
@@ -262,6 +263,7 @@ class ErgoKeyService : InputMethodService() {
             }
             is Output.Accent -> accent(out.mark, out.text)
             is Output.Backspace -> backspace()
+            is Output.DeleteWord -> deleteWord()
             is Output.Shift -> {
                 shift = !shift
                 manualShift = shift
@@ -307,6 +309,36 @@ class ErgoKeyService : InputMethodService() {
         refreshShift()
     }
 
+    /** True while the editor reports a selection (the keyboard learns this from the editor, never by reading the text). */
+    private var selecting = false
+
+    /**
+     * Delete the word before the cursor, whether it was swiped or typed: the spaces just before the cursor and the run of
+     * non-space characters before them. Right after a swipe that is the swipe's own undo. With a selection, or in a
+     * password field (where the keyboard reads nothing), it is a plain backspace.
+     */
+    private fun deleteWord() {
+        val ic = currentInputConnection ?: return
+        val prev = lastWord
+        if (prev != null && field.wordFeatures && endsBeforeCursor(ic, prev)) {
+            backspace()
+            return
+        }
+        clearSwipe()
+        if (selecting || field.secure) {
+            sendDownUp(KeyEvent.KEYCODE_DEL)
+            refreshShift()
+            return
+        }
+        val before = ic.getTextBeforeCursor(MAX_WORD_SCAN, 0)?.toString().orEmpty()
+        var end = before.length
+        while (end > 0 && before[end - 1].isWhitespace()) end--
+        var start = end
+        while (start > 0 && !before[start - 1].isWhitespace()) start--
+        if (before.isEmpty()) sendDownUp(KeyEvent.KEYCODE_DEL) else ic.deleteSurroundingText(before.length - start, 0)
+        refreshShift()
+    }
+
     /** Combine the mark with a preceding letter if they form one character, else insert the mark's text. */
     private fun accent(mark: String, text: String) {
         val ic = currentInputConnection ?: return
@@ -348,6 +380,8 @@ class ErgoKeyService : InputMethodService() {
 
     private companion object {
         const val TAG = "ErgoKey"
+        /** How much text before the cursor delete-word looks at, in characters. */
+        const val MAX_WORD_SCAN = 64
         /** After these, a swiped word follows directly (opening brackets and quotes, joiners). */
         const val NO_SPACE_AFTER = "([{\u201C\u2018\u00BF\u00A1/\\-@#$"
     }

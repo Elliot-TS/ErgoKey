@@ -362,3 +362,22 @@ fn hold_in_files_means_default_nothing_or_a_label() {
     );
     assert!(Package::parse(&bad).is_err());
 }
+
+#[test]
+fn a_held_backspace_deletes_a_word_by_default() {
+    for file in ["QWERTY.json", "12-key.json"] {
+        let layout = Package::parse(&bundled(file))
+            .unwrap()
+            .layout(None)
+            .unwrap();
+        let backs: Vec<_> = std::iter::once(&layout.base)
+            .chain(layout.layers.values())
+            .flat_map(|p| p.keys.iter())
+            .filter(|k| k.tap == Label::Action(Action::Backspace))
+            .collect();
+        assert!(!backs.is_empty(), "{file}");
+        for k in backs {
+            assert_eq!(k.hold_label(), Label::Action(Action::DeleteWord), "{file}");
+        }
+    }
+}
