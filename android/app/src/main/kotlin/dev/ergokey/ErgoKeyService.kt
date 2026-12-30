@@ -162,10 +162,19 @@ class ErgoKeyService : InputMethodService() {
         }
     }
 
-    /** Whether a swiped word needs a space in front of it: only the one character before the cursor is read. */
+    /**
+     * Whether a swiped word needs a space in front of it. At most two characters before the cursor
+     * are read: the second only to tell an opening quote (`"word`) from a closing one (`"word" and`).
+     */
     private fun needsSpaceBefore(): Boolean {
-        val c = currentInputConnection?.getTextBeforeCursor(1, 0)?.toString()?.lastOrNull() ?: return false
-        return !c.isWhitespace() && c !in NO_SPACE_AFTER
+        val before = currentInputConnection?.getTextBeforeCursor(2, 0)?.toString().orEmpty()
+        val c = before.lastOrNull() ?: return false
+        if (c.isWhitespace()) return false
+        if (c == '"' || c == '\'') {
+            val prev = before.dropLast(1).lastOrNull()
+            return prev != null && !prev.isWhitespace() && prev !in NO_SPACE_AFTER
+        }
+        return c !in NO_SPACE_AFTER
     }
 
     private fun commitWord(candidates: List<String>, index: Int, capitalise: Boolean, lead: Boolean, shiftBefore: Boolean) {
@@ -287,7 +296,8 @@ class ErgoKeyService : InputMethodService() {
     /** Combine the mark with a preceding letter if they form one character, else insert the mark's text. */
     private fun accent(mark: String, text: String) {
         val ic = currentInputConnection ?: return
-        val before = ic.getTextBeforeCursor(1, 0)?.toString().orEmpty()
+        // Never read the text of a password or unknown field: there the mark just types its own text.
+        val before = if (field.secure) "" else ic.getTextBeforeCursor(1, 0)?.toString().orEmpty()
         if (before.isNotEmpty() && before.last().isLetter()) {
             val combined = Normalizer.normalize(before + mark, Normalizer.Form.NFC)
             if (combined.length == 1) {
@@ -325,6 +335,6 @@ class ErgoKeyService : InputMethodService() {
     private companion object {
         const val TAG = "ErgoKey"
         /** After these, a swiped word follows directly (opening brackets and quotes, joiners). */
-        const val NO_SPACE_AFTER = "([{\u201C\u2018\u00BF\u00A1/\\-@#$\"'"
+        const val NO_SPACE_AFTER = "([{\u201C\u2018\u00BF\u00A1/\\-@#$"
     }
 }
