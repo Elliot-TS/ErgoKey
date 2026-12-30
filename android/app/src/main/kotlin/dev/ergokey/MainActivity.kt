@@ -211,6 +211,8 @@ class MainActivity : Activity() {
             Prefs.MIN_HOLD_MS, Prefs.MAX_HOLD_MS, Prefs.holdMs(this),
         ) { Prefs.setHoldMs(this, it) })
         card.addView(ui.divider())
+        card.addView(ui.toggle("Marks decorate letters", "A mark such as ` after an e makes è. Off: it types the mark itself", Prefs.decorations(this)) { Prefs.setDecorations(this, it) })
+        card.addView(ui.toggle("A mark replaces a space", "e, space, then a mark gives e` side by side", Prefs.markEatsSpace(this)) { Prefs.setMarkEatsSpace(this, it) })
         card.addView(ui.toggle("Capital letters", "Start sentences and names with a capital where the field asks for it", Prefs.autoCapitalise(this)) { Prefs.setAutoCapitalise(this, it) })
         card.addView(ui.toggle("Haptic feedback", "Also needs Android touch feedback on", Prefs.haptics(this)) { Prefs.setHaptics(this, it) })
         return card

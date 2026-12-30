@@ -342,18 +342,33 @@ class ErgoKeyService : InputMethodService() {
         refreshShift()
     }
 
-    /** Combine the mark with a preceding letter if they form one character, else insert the mark's text. */
+    /**
+     * Combine the mark with a preceding letter if they form one character, else insert the mark's text. If the mark
+     * comes after a letter and a space, the setting "a mark replaces the space" removes that space and types the mark
+     * as itself, so letter and mark can sit side by side (e, space, ` gives e`). With decorations off, a mark just types
+     * itself and nothing is read.
+     */
     private fun accent(mark: String, text: String) {
         val ic = currentInputConnection ?: return
         // Never read the text of a password or unknown field: there the mark just types its own text.
-        val before = if (field.secure) "" else ic.getTextBeforeCursor(1, 0)?.toString().orEmpty()
+        if (field.secure || !Prefs.decorations(this)) {
+            ic.commitText(text, 1)
+            return
+        }
+        val eats = Prefs.markEatsSpace(this)
+        val before = ic.getTextBeforeCursor(if (eats) 2 else 1, 0)?.toString().orEmpty()
         if (before.isNotEmpty() && before.last().isLetter()) {
-            val combined = Normalizer.normalize(before + mark, Normalizer.Form.NFC)
+            val combined = Normalizer.normalize(before.last() + mark, Normalizer.Form.NFC)
             if (combined.length == 1) {
                 ic.deleteSurroundingText(1, 0)
                 ic.commitText(combined, 1)
                 return
             }
+        }
+        if (eats && before.length == 2 && before[1] == ' ' && before[0].isLetter()) {
+            ic.deleteSurroundingText(1, 0)
+            ic.commitText(text, 1)
+            return
         }
         ic.commitText(text, 1)
     }
