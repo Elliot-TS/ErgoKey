@@ -215,6 +215,7 @@ class MainActivity : Activity() {
         card.addView(ui.toggle("A mark replaces a space", "e, space, then a mark gives e` side by side", Prefs.markEatsSpace(this)) { Prefs.setMarkEatsSpace(this, it) })
         card.addView(ui.toggle("Double space for a full stop", "Two spaces after a word give a full stop and a space", Prefs.doubleSpacePeriod(this)) { Prefs.setDoubleSpacePeriod(this, it) })
         card.addView(ui.toggle("Two spaces after a sentence", "Capitals, swiped words and double space follow the two-space convention", Prefs.twoSpaces(this)) { Prefs.setTwoSpaces(this, it) })
+        card.addView(ui.toggle("Learn words you correct", "Swipe a word, delete it, then type a different one: the keyboard offers to keep it in your personal dictionary", Prefs.learnWords(this)) { Prefs.setLearnWords(this, it) })
         card.addView(ui.toggle("Capital letters", "Start sentences and names with a capital where the field asks for it", Prefs.autoCapitalise(this)) { Prefs.setAutoCapitalise(this, it) })
         card.addView(ui.toggle("Haptic feedback", "Also needs Android touch feedback on", Prefs.haptics(this)) { Prefs.setHaptics(this, it) })
         return card
