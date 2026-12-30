@@ -29,6 +29,8 @@ Lessons carried over from the swipe research:
 
 Real recordings are needed to start M4. Existing ones live in the swipe artifact's database; the owner exports them. A QWERTY session does not exist yet and should be recorded early. Recordings are personal data: commit only with the owner's consent, otherwise keep them out of the repo.
 
+Until a real recording is approved, decoder accuracy is checked on synthetic swipes (`core/ergokey-core/tests/decoder.rs`): a path through each word's keys with Gaussian aim noise. The thresholds there are floors that guard against regressions, not claims about real users.
+
 ## Continuous integration
 
 A CI job (GitHub Actions) runs core tests and lint on every pull request, then the Android build once M1 lands. `main` must stay green.

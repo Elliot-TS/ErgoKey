@@ -65,6 +65,7 @@ val buildCore = tasks.register<Exec>("buildCore") {
 
 val copyLayouts = tasks.register<Copy>("copyLayouts") {
     from(File(repoRoot, "layouts")) { include("QWERTY.json", "12-key.json") }
+    from(File(repoRoot, "lexicon")) { include("en.txt") }
     into(layoutAssets)
 }
 

@@ -9,6 +9,8 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import uniffi.ergokey_ffi.Engine
+import uniffi.ergokey_ffi.Gesture
+import uniffi.ergokey_ffi.GestureOptions
 import uniffi.ergokey_ffi.KeyView
 import uniffi.ergokey_ffi.Output
 
@@ -27,8 +29,17 @@ class KeyboardView(
     private val engine: Engine,
     screenWidthMm: Float,
     private val emit: (Output) -> Unit,
+    private val emitWord: (List<String>) -> Unit,
 ) : View(context) {
-    private class Press(val key: Int, val downX: Double, val downY: Double)
+    private class Press(val key: Int) {
+        val xs = ArrayList<Double>()
+        val ys = ArrayList<Double>()
+        val ts = ArrayList<Double>()
+    }
+
+    /** Swiping words is allowed (off in password and no-learning fields). */
+    var strokesEnabled = true
+    private val maxSamples = 4000
 
     private var layer = "base"
     private val screenW = engine.screenMm()[0]
@@ -120,8 +131,21 @@ class KeyboardView(
                 val x = toMmX(e.getX(i))
                 val y = toMmY(e.getY(i))
                 val key = engine.hit(layer, x, y)
-                if (key >= 0) presses.put(e.getPointerId(i), Press(key, x, y))
+                if (key >= 0) {
+                    val p = Press(key)
+                    add(p, x, y, e.eventTime)
+                    presses.put(e.getPointerId(i), p)
+                }
                 invalidate()
+            }
+            MotionEvent.ACTION_MOVE -> {
+                for (i in 0 until e.pointerCount) {
+                    val p = presses.get(e.getPointerId(i)) ?: continue
+                    for (h in 0 until e.historySize) {
+                        add(p, toMmX(e.getHistoricalX(i, h)), toMmY(e.getHistoricalY(i, h)), e.getHistoricalEventTime(h))
+                    }
+                    add(p, toMmX(e.getX(i)), toMmY(e.getY(i)), e.eventTime)
+                }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
                 val i = e.actionIndex
@@ -129,13 +153,8 @@ class KeyboardView(
                 val p = presses.get(id)
                 presses.remove(id)
                 if (p != null) {
-                    val out = engine.resolve(layer, p.key, toMmX(e.getX(i)) - p.downX, toMmY(e.getY(i)) - p.downY)
-                    if (out is Output.SwitchLayer) {
-                        presses.clear()
-                        layer = out.name
-                    } else {
-                        emit(out)
-                    }
+                    add(p, toMmX(e.getX(i)), toMmY(e.getY(i)), e.eventTime)
+                    finish(p)
                 }
                 invalidate()
             }
@@ -145,5 +164,28 @@ class KeyboardView(
             }
         }
         return true
+    }
+
+    private fun add(p: Press, x: Double, y: Double, t: Long) {
+        if (p.xs.size >= maxSamples) return
+        p.xs.add(x); p.ys.add(y); p.ts.add(t.toDouble())
+    }
+
+    /** Hand the finished touch to the core and act on what it decided. */
+    private fun finish(p: Press) {
+        val options = GestureOptions(strokes = strokesEnabled, strokeMs = 200.0, maxWords = 5u)
+        when (val g = engine.gesture(layer, p.xs, p.ys, p.ts, options)) {
+            is Gesture.Nothing -> Unit
+            is Gesture.Word -> emitWord(g.candidates)
+            is Gesture.Key -> {
+                val out = g.output
+                if (out is Output.SwitchLayer) {
+                    presses.clear()
+                    layer = out.name
+                } else {
+                    emit(out)
+                }
+            }
+        }
     }
 }

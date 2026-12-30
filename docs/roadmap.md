@@ -36,9 +36,9 @@ Order follows the **tracer bullet** idea: get a thin, real slice through every l
 
 ## M4. Swipe typing
 *Done when: word swipes on QWERTY and 12-key reach the recorded accuracy targets on the phone.*
-- M4-1 Lexicon (40k words with frequency; licence notices) and trie
-- M4-2 Gesture classifier (tap, dart, word stroke) with sensitivity mapping
-- M4-3 Direction match decoder in Rust, validated against the research numbers on recorded data
+- M4-1 Lexicon (40k words with frequency; licence notices) *(done; no trie needed, pruning by first and last letter is fast enough)*
+- M4-2 Gesture classifier (tap, dart, word stroke) with sensitivity mapping *(done; the stroke-time setting is not exposed yet)*
+- M4-3 Direction match decoder in Rust, validated against the research numbers on recorded data *(done on synthetic swipes: QWERTY 97% top-1 tidy, 93% sloppy; 12-key 92%; real recordings still to come)*
 - M4-4 Latency profile on a real phone; pruning and threading as needed
 - M4-5 Candidate chips, auto-space, backspace-deletes-word, hold for alternatives
 - M4-7 Auto-capitalisation (sentence start, after `. ! ?` and in fields that ask for it)

@@ -8,6 +8,7 @@ import android.view.View
 import android.view.inputmethod.EditorInfo
 import uniffi.ergokey_ffi.Engine
 import uniffi.ergokey_ffi.Output
+import uniffi.ergokey_ffi.Words
 import java.text.Normalizer
 
 /** The system keyboard. Decisions about touches live in the Rust core; this commits text. */
@@ -16,8 +17,17 @@ class ErgoKeyService : InputMethodService() {
     private var field = FieldKind.SAFE
     private var view: KeyboardView? = null
 
+    private val words: Words? by lazy {
+        try {
+            Words(assets.open("en.txt").bufferedReader().use { it.readText() })
+        } catch (e: Exception) {
+            Log.e(TAG, "cannot load the word list", e)
+            null
+        }
+    }
+
     private fun loadEngine(name: String): Engine? = try {
-        Engine(assets.open(name).bufferedReader().use { it.readText() })
+        Engine(assets.open(name).bufferedReader().use { it.readText() }, words)
     } catch (e: Exception) {
         Log.e(TAG, "cannot load layout $name", e)
         null
@@ -25,8 +35,9 @@ class ErgoKeyService : InputMethodService() {
 
     override fun onCreateInputView(): View {
         val engine = loadEngine("QWERTY.json") ?: error("bundled layout QWERTY.json is unusable")
-        return KeyboardView(this, engine, Prefs.screenWidthMm(this), ::onOutput).also {
+        return KeyboardView(this, engine, Prefs.screenWidthMm(this), ::onOutput, ::onWord).also {
             it.secure = field.secure // the view is rebuilt on rotation, folding, theme change
+            it.strokesEnabled = field.wordFeatures
             view = it
         }
     }
@@ -36,6 +47,7 @@ class ErgoKeyService : InputMethodService() {
         view?.setScreenWidthMm(Prefs.screenWidthMm(this))
         field = FieldKind.of(info)
         view?.secure = field.secure
+        view?.strokesEnabled = field.wordFeatures
         if (!restarting) {
             shift = false
             view?.resetLayer()
@@ -46,6 +58,19 @@ class ErgoKeyService : InputMethodService() {
         super.onFinishInput()
         field = FieldKind.SAFE // until the next field says otherwise
         view?.secure = true
+        view?.strokesEnabled = false
+    }
+
+    /** A swiped word: type the best candidate and a space. */
+    private fun onWord(candidates: List<String>) {
+        val ic = currentInputConnection ?: return
+        if (!field.wordFeatures || candidates.isEmpty()) return
+        var w = candidates[0]
+        if (shift) {
+            w = w.replaceFirstChar { it.uppercase() }
+            shift = false
+        }
+        ic.commitText("$w ", 1)
     }
 
     private fun onOutput(out: Output) {

@@ -1,7 +1,11 @@
 //! Thin FFI layer over `ergokey-core`. No logic lives here: it converts types
 //! and forwards calls, so Kotlin and Swift shells share one implementation.
 
+use ergokey_core::decoder::{decode, LetterMap, MAX_TRACE_POINTS};
+use ergokey_core::gesture::{classify, Gesture as CoreGesture, GestureParams, Sample};
 use ergokey_core::layout::{Action, Label, Layout, Page};
+use ergokey_core::lexicon::Lexicon;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 uniffi::setup_scaffolding!();
@@ -32,6 +36,51 @@ pub enum Output {
     SwitchLayer {
         name: String,
     },
+}
+
+/// What a finished touch produced.
+#[derive(Debug, Clone, PartialEq, uniffi::Enum)]
+pub enum Gesture {
+    Nothing,
+    /// A tap or flick.
+    Key {
+        output: Output,
+    },
+    /// A word stroke: candidate words, best first. Never empty.
+    Word {
+        candidates: Vec<String>,
+    },
+}
+
+/// Settings that shape how a touch is classified.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct GestureOptions {
+    /// Allow word strokes (off in password fields and when there is no word list).
+    pub strokes: bool,
+    /// A straight move slower than this many milliseconds is a stroke, not a flick.
+    pub stroke_ms: f64,
+    /// How many candidate words to return (1 to 8).
+    pub max_words: u32,
+}
+
+/// The word list, loaded once and shared by every engine.
+#[derive(uniffi::Object)]
+pub struct Words {
+    lexicon: Lexicon,
+}
+
+#[uniffi::export]
+impl Words {
+    #[uniffi::constructor]
+    pub fn new(text: String) -> Arc<Words> {
+        Arc::new(Words {
+            lexicon: Lexicon::parse(&text),
+        })
+    }
+
+    pub fn count(&self) -> u32 {
+        self.lexicon.len() as u32
+    }
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -93,13 +142,15 @@ fn caption(layout: &Layout, label: &Label) -> String {
 #[derive(uniffi::Object)]
 pub struct Engine {
     layout: Layout,
+    words: Option<Arc<Words>>,
+    letters: HashMap<String, LetterMap>,
 }
 
 #[uniffi::export]
 impl Engine {
     /// Parse and validate a layout. Layouts with validation errors are refused.
     #[uniffi::constructor]
-    pub fn new(layout_json: String) -> Result<Arc<Engine>, EngineError> {
+    pub fn new(layout_json: String, words: Option<Arc<Words>>) -> Result<Arc<Engine>, EngineError> {
         let layout = Layout::parse(&layout_json).map_err(|e| EngineError::BadLayout {
             reason: e.to_string(),
         })?;
@@ -113,7 +164,16 @@ impl Engine {
                 reason: issue.message.clone(),
             });
         }
-        Ok(Arc::new(Engine { layout }))
+        let mut letters = HashMap::new();
+        letters.insert("base".to_string(), LetterMap::new(&layout.base));
+        for (name, page) in &layout.layers {
+            letters.insert(name.clone(), LetterMap::new(page));
+        }
+        Ok(Arc::new(Engine {
+            layout,
+            words,
+            letters,
+        }))
     }
 
     /// Reference screen size in millimetres: width, height.
@@ -163,6 +223,65 @@ impl Engine {
             .unwrap_or(-1)
     }
 
+    /// Classify a finished touch (layout millimetres, milliseconds) as a tap, flick or word stroke.
+    /// Word strokes need `strokes` true and a word list; otherwise they resolve as flicks.
+    /// Malformed input (unequal or oversized arrays) gives `Nothing`.
+    pub fn gesture(
+        &self,
+        layer: String,
+        xs: Vec<f64>,
+        ys: Vec<f64>,
+        ts: Vec<f64>,
+        options: GestureOptions,
+    ) -> Gesture {
+        if xs.len() != ys.len() || xs.len() != ts.len() || xs.len() > MAX_TRACE_POINTS {
+            return Gesture::Nothing;
+        }
+        let trace: Vec<Sample> = xs
+            .iter()
+            .zip(&ys)
+            .zip(&ts)
+            .map(|((&x, &y), &t_ms)| Sample { x, y, t_ms })
+            .collect();
+        let page = self.page(&layer);
+        let params = GestureParams {
+            stroke_ms: if options.stroke_ms.is_finite() {
+                options.stroke_ms.clamp(50.0, 1000.0)
+            } else {
+                200.0
+            },
+            strokes_enabled: options.strokes && self.words.is_some(),
+        };
+        match classify(page, &trace, &params) {
+            CoreGesture::None => Gesture::Nothing,
+            CoreGesture::Key { key, dx, dy } => match page.resolve(key, dx, dy) {
+                Some(l) => Gesture::Key { output: output(l) },
+                None => Gesture::Nothing,
+            },
+            CoreGesture::Stroke => {
+                let (Some(words), Some(map)) = (&self.words, self.letters.get(layer.as_str()))
+                else {
+                    return Gesture::Nothing;
+                };
+                let pts: Vec<(f64, f64)> = trace.iter().map(|s| (s.x, s.y)).collect();
+                let found = decode(
+                    page,
+                    map,
+                    &words.lexicon,
+                    &pts,
+                    options.max_words.clamp(1, 8) as usize,
+                );
+                if found.is_empty() {
+                    Gesture::Nothing
+                } else {
+                    Gesture::Word {
+                        candidates: found.into_iter().map(|c| c.word).collect(),
+                    }
+                }
+            }
+        }
+    }
+
     /// Resolve a touch that began on `key` and moved by `(dx, dy)` millimetres.
     pub fn resolve(&self, layer: String, key: i32, dx: f64, dy: f64) -> Output {
         usize::try_from(key)
@@ -185,7 +304,7 @@ mod tests {
 
     fn qwerty() -> Arc<Engine> {
         let p = format!("{}/../../layouts/QWERTY.json", env!("CARGO_MANIFEST_DIR"));
-        Engine::new(std::fs::read_to_string(p).unwrap()).unwrap()
+        Engine::new(std::fs::read_to_string(p).unwrap(), None).unwrap()
     }
 
     #[test]
@@ -212,10 +331,107 @@ mod tests {
 
     #[test]
     fn bad_layout_is_an_error_not_a_panic() {
-        assert!(Engine::new("{}".into()).is_err());
+        assert!(Engine::new("{}".into(), None).is_err());
         assert_eq!(
             qwerty().resolve("base".into(), -1, 0.0, 0.0),
             Output::Nothing
         );
+    }
+
+    fn words() -> Arc<Words> {
+        let p = format!("{}/../../lexicon/en.txt", env!("CARGO_MANIFEST_DIR"));
+        Words::new(std::fs::read_to_string(p).unwrap())
+    }
+
+    fn opts(strokes: bool) -> GestureOptions {
+        GestureOptions {
+            strokes,
+            stroke_ms: 200.0,
+            max_words: 5,
+        }
+    }
+
+    /// A trace through the centres of the named letters, 1 mm apart, 8 ms per sample.
+    fn through(e: &Engine, word: &str) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
+        let keys = e.keys("base".into());
+        let pts: Vec<(f64, f64)> = word
+            .chars()
+            .map(|c| {
+                let k = keys.iter().find(|k| k.label == c.to_string()).unwrap();
+                (k.x, k.y)
+            })
+            .collect();
+        let (mut xs, mut ys, mut ts) = (vec![], vec![], vec![]);
+        for w in pts.windows(2) {
+            let n = ((w[1].0 - w[0].0).hypot(w[1].1 - w[0].1)).ceil().max(1.0) as usize;
+            for i in 0..n {
+                let t = i as f64 / n as f64;
+                xs.push(w[0].0 + (w[1].0 - w[0].0) * t);
+                ys.push(w[0].1 + (w[1].1 - w[0].1) * t);
+                ts.push(ts.len() as f64 * 8.0);
+            }
+        }
+        let last = pts[pts.len() - 1];
+        xs.push(last.0);
+        ys.push(last.1);
+        ts.push(ts.len() as f64 * 8.0);
+        (xs, ys, ts)
+    }
+
+    #[test]
+    fn a_word_stroke_gives_candidates_and_a_tap_still_types() {
+        let p = format!("{}/../../layouts/QWERTY.json", env!("CARGO_MANIFEST_DIR"));
+        let e = Engine::new(std::fs::read_to_string(p).unwrap(), Some(words())).unwrap();
+        let (xs, ys, ts) = through(&e, "hello");
+        match e.gesture(
+            "base".into(),
+            xs.clone(),
+            ys.clone(),
+            ts.clone(),
+            opts(true),
+        ) {
+            Gesture::Word { candidates } => assert_eq!(candidates[0], "hello"),
+            g => panic!("{g:?}"),
+        }
+        // Strokes off (a password field): the same touch never becomes a word.
+        assert!(!matches!(
+            e.gesture("base".into(), xs, ys, ts, opts(false)),
+            Gesture::Word { .. }
+        ));
+        let k = &e.keys("base".into())[0];
+        let tap = e.gesture("base".into(), vec![k.x], vec![k.y], vec![0.0], opts(true));
+        assert!(matches!(
+            tap,
+            Gesture::Key {
+                output: Output::Text { .. }
+            }
+        ));
+    }
+
+    #[test]
+    fn malformed_gesture_input_is_nothing() {
+        let e = qwerty();
+        let o = || opts(true);
+        assert_eq!(
+            e.gesture("base".into(), vec![1.0], vec![], vec![0.0], o()),
+            Gesture::Nothing
+        );
+        assert_eq!(
+            e.gesture("base".into(), vec![], vec![], vec![], o()),
+            Gesture::Nothing
+        );
+        let big = vec![1.0; 100_000];
+        assert_eq!(
+            e.gesture("base".into(), big.clone(), big.clone(), big, o()),
+            Gesture::Nothing
+        );
+        let g = e.gesture(
+            "nope".into(),
+            vec![f64::NAN],
+            vec![0.0],
+            vec![0.0],
+            opts(true),
+        );
+        assert_eq!(g, Gesture::Nothing);
     }
 }
