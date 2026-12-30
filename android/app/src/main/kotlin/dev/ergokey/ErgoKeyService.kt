@@ -198,9 +198,14 @@ class ErgoKeyService : InputMethodService() {
         lastShiftBefore = shiftBefore
         lastCursor = -1
         view?.setCandidates(candidates)
-        shift = false
-        manualShift = false
-        refreshShift()
+        if (capsLock) {
+            shift = true
+            manualShift = true
+        } else {
+            shift = false
+            manualShift = false
+            refreshShift()
+        }
     }
 
     /**
@@ -310,7 +315,7 @@ class ErgoKeyService : InputMethodService() {
             ic.deleteSurroundingText(prev.length, 0)
             val before = lastShiftBefore
             clearSwipe()
-            shift = before
+            shift = before || capsLock
             return
         }
         clearSwipe()
@@ -325,7 +330,7 @@ class ErgoKeyService : InputMethodService() {
      * before the cursor, only where word features are allowed. True if it handled the space.
      */
     private fun doubleSpace(ic: android.view.inputmethod.InputConnection, typed: String): Boolean {
-        if (typed != " " || !field.wordFeatures || !Prefs.doubleSpacePeriod(this)) return false
+        if (typed != " " || selecting || !field.wordFeatures || !Prefs.doubleSpacePeriod(this)) return false
         val before = ic.getTextBeforeCursor(2, 0)?.toString() ?: return false
         if (before.length != 2 || before[1] != ' ' || !before[0].isLetterOrDigit()) return false
         ic.deleteSurroundingText(1, 0)
