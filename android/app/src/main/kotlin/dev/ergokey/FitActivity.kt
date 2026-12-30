@@ -3,8 +3,6 @@ package dev.ergokey
 import android.app.Activity
 import android.os.Bundle
 import android.view.Gravity
-import android.view.View
-import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -14,7 +12,7 @@ import uniffi.ergokey_ffi.fitIdentity
 
 /**
  * Adjust fit: the real keyboard view, full screen, with touches moving it instead of typing. One
- * finger drags, two fingers pinch to resize and twist to turn. The fit belongs to the current
+ * finger drags, two fingers pinch to resize and twist to turn, and handles on a box around the keyboard resize and turn it. The fit belongs to the current
  * hand and is saved when the screen is left; the layout file itself is never changed.
  */
 class FitActivity : Activity() {
@@ -48,32 +46,28 @@ class FitActivity : Activity() {
             it.fit = Prefs.fit(this, left, layoutFile)
             it.onFitChanged = { _ -> refresh() }
         }
-        val pad = (12 * resources.displayMetrics.density).toInt()
-        readout = TextView(this).apply { textSize = 14f; setTextColor(Prefs.theme(this@FitActivity).text) }
-        val hint = TextView(this).apply {
-            text = "One finger moves the keyboard. Two fingers resize and turn it."
-            textSize = 12f; setTextColor(Prefs.theme(this@FitActivity).textDim)
+        val theme = Prefs.theme(this)
+        val ui = Ui(this, theme)
+        val pad = ui.dp(14)
+        readout = ui.text("", 13f, theme.text, true).apply {
+            background = ui.shape(theme.panel, 14, if (theme.dark) 0x33FFFFFF else 0x22000000)
+            setPadding(ui.dp(12), ui.dp(6), ui.dp(12), ui.dp(6))
         }
-        val reset = Button(this).apply {
-            text = "Reset"
-            setOnClickListener { keyboard.fit = fitIdentity(); refresh() }
-        }
-        val done = Button(this).apply { text = "Done"; setOnClickListener { finish() } }
         val buttons = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            ; addView(reset); addView(done)
+            addView(ui.button("Reset") { keyboard.fit = fitIdentity(); refresh() }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = ui.dp(8) })
+            addView(ui.button("Done", true) { finish() }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         }
         val top = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad * 3, pad, 0)
-            addView(TextView(this@FitActivity).apply {
-                text = if (this@FitActivity.left) "Adjust fit (left hand)" else "Adjust fit (right hand)"
-                textSize = 18f; setTextColor(Prefs.theme(this@FitActivity).text)
-            })
-            addView(hint); addView(readout); addView(buttons)
+            setPadding(pad, pad * 2, pad, 0)
+            addView(ui.text(if (this@FitActivity.left) "Adjust fit (left hand)" else "Adjust fit (right hand)", 22f, theme.text, true).apply { isAccessibilityHeading = true })
+            addView(ui.text("Drag to move. Pinch and twist, or drag a corner to resize and the round handle to turn.", 13f, theme.textDim), ui.lp(top = 2, bottom = 8))
+            addView(readout, ui.lp(bottom = 8))
+            addView(buttons)
         }
         val root = FrameLayout(this).apply {
-            setBackgroundColor(Prefs.theme(this@FitActivity).background)
+            setBackgroundColor(theme.background)
             addView(keyboard, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
             addView(top, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP))
         }

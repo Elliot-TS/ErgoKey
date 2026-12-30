@@ -272,7 +272,7 @@ class KeyboardView(
             canvas.drawText(label, cx, cy + textPaint.textSize / 3, textPaint)
             textPaint.textSize = full
         }
-        if (fitMode) return
+        if (fitMode) { drawFitBox(canvas); return }
         drawTrail(canvas)
         drawPreview(canvas)
         drawFan(canvas)
@@ -709,7 +709,103 @@ class KeyboardView(
         return n
     }
 
+    // ---- Handles on the box around the keyboard: drag a corner to resize about the opposite corner, the round
+    // handle above the box to turn about its centre. Pinch and twist still work anywhere else. ----
+
+    private val boxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val dp = context.resources.displayMetrics.density
+
+    /** Box corners in pixels, in order bottom-left, bottom-right, top-right, top-left of the keyboard as drawn (before any turn). */
+    private fun boxCorners(): FloatArray? {
+        val ks = keys()
+        if (ks.isEmpty()) return null
+        val r = diameter() / 2 + 0.8
+        val x0 = ks.minOf { it.x } - r; val x1 = ks.maxOf { it.x } + r
+        val y0 = ks.minOf { it.y } - r; val y1 = ks.maxOf { it.y } + r
+        val c = doubleArrayOf(x0, y0, x1, y0, x1, y1, x0, y1)
+        return FloatArray(8) { i -> if (i % 2 == 0) toPxX(c[i], c[i + 1]) else toPxY(c[i - 1], c[i]) }
+    }
+
+    /** The turn handle: above the middle of the top edge, away from the box centre. */
+    private fun turnHandle(b: FloatArray): FloatArray {
+        val mx = (b[4] + b[6]) / 2; val my = (b[5] + b[7]) / 2
+        val cx = (b[0] + b[4]) / 2; val cy = (b[1] + b[5]) / 2
+        val dx = mx - cx; val dy = my - cy
+        val l = Math.hypot(dx.toDouble(), dy.toDouble()).toFloat().coerceAtLeast(1f)
+        val off = 34 * dp
+        return floatArrayOf(mx + dx / l * off, my + dy / l * off)
+    }
+
+    private fun drawFitBox(c: Canvas) {
+        val b = boxCorners() ?: return
+        boxPaint.color = theme.accent; boxPaint.strokeWidth = 2 * dp
+        boxPaint.pathEffect = android.graphics.DashPathEffect(floatArrayOf(10 * dp, 6 * dp), 0f)
+        val path = android.graphics.Path().apply { moveTo(b[0], b[1]); lineTo(b[2], b[3]); lineTo(b[4], b[5]); lineTo(b[6], b[7]); close() }
+        c.drawPath(path, boxPaint)
+        boxPaint.pathEffect = null
+        handlePaint.color = theme.accent
+        for (i in 0 until 4) c.drawCircle(b[i * 2], b[i * 2 + 1], 9 * dp, handlePaint)
+        val t = turnHandle(b)
+        boxPaint.strokeWidth = 2 * dp
+        c.drawLine((b[4] + b[6]) / 2, (b[5] + b[7]) / 2, t[0], t[1], boxPaint)
+        c.drawCircle(t[0], t[1], 12 * dp, handlePaint)
+        handlePaint.color = theme.background
+        c.drawCircle(t[0], t[1], 5 * dp, handlePaint)
+    }
+
+    /** 0..3 a corner, 4 the turn handle, -1 none. */
+    private var grabbed = -1
+    private var gx = 0f
+    private var gy = 0f
+
+    private fun handleAt(x: Float, y: Float): Int {
+        val b = boxCorners() ?: return -1
+        val reach = 30 * dp
+        val t = turnHandle(b)
+        if (Math.hypot((x - t[0]).toDouble(), (y - t[1]).toDouble()) <= reach) return 4
+        for (i in 0 until 4) if (Math.hypot((x - b[i * 2]).toDouble(), (y - b[i * 2 + 1]).toDouble()) <= reach) return i
+        return -1
+    }
+
+    private fun dragHandle(x: Float, y: Float) {
+        val b = boxCorners() ?: return
+        var f = fit
+        if (grabbed == 4) {
+            val cx = (b[0] + b[4]) / 2; val cy = (b[1] + b[5]) / 2
+            val a0 = Math.atan2(-(gy - cy).toDouble(), (gx - cx).toDouble())
+            val a1 = Math.atan2(-(y - cy).toDouble(), (x - cx).toDouble())
+            var turn = Math.toDegrees(a1 - a0)
+            if (turn > 180) turn -= 360 else if (turn <= -180) turn += 360
+            val (px, py) = FitMath.anchorPointUnder(f.scale, f.rotationDeg, f.offsetX, f.offsetY, devX(cx), devY(cy))
+            f = fitRotatedAbout(f, px, py, f.rotationDeg + turn)
+        } else {
+            val o = (grabbed + 2) % 4
+            val ox = b[o * 2]; val oy = b[o * 2 + 1]
+            val d0 = Math.hypot((gx - ox).toDouble(), (gy - oy).toDouble())
+            val d1 = Math.hypot((x - ox).toDouble(), (y - oy).toDouble())
+            if (d0 > 8 * dp && d1 > 8 * dp) {
+                val (px, py) = FitMath.anchorPointUnder(f.scale, f.rotationDeg, f.offsetX, f.offsetY, devX(ox), devY(oy))
+                f = fitScaledAbout(f, px, py, f.scale * d1 / d0)
+            }
+        }
+        fit = f
+        gx = x; gy = y
+        onFitChanged?.invoke(fit)
+    }
+
     private fun fitTouch(e: MotionEvent): Boolean {
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) {
+            grabbed = handleAt(e.x, e.y)
+            if (grabbed >= 0) { gx = e.x; gy = e.y; fn = 0; return true }
+        }
+        if (grabbed >= 0) {
+            when (e.actionMasked) {
+                MotionEvent.ACTION_MOVE -> dragHandle(e.x, e.y)
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> grabbed = -1
+            }
+            return true
+        }
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> fn = grab(e, -1)
             MotionEvent.ACTION_POINTER_UP -> fn = grab(e, e.actionIndex)
