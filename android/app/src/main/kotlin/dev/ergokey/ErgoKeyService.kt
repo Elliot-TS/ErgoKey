@@ -97,6 +97,7 @@ class ErgoKeyService : InputMethodService() {
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         clearSwipe() // candidates and the remembered word never carry into another field or a restart
+        selecting = info != null && info.initialSelStart != info.initialSelEnd
         field = FieldKind.of(info)
         if (Prefs.layoutFile(this) != layoutFile || currentMappingStamp() != mappingStamp) {
             setInputView(onCreateInputView()) // the settings screen changed the layout
@@ -315,7 +316,9 @@ class ErgoKeyService : InputMethodService() {
     /**
      * Delete the word before the cursor, whether it was swiped or typed: the spaces just before the cursor and the run of
      * non-space characters before them. Right after a swipe that is the swipe's own undo. With a selection, or in a
-     * password field (where the keyboard reads nothing), it is a plain backspace.
+     * field that does not allow word features (password, no-learning, unknown: the keyboard reads nothing there), it is a plain backspace. It looks at no more than [MAX_WORD_SCAN]
+     * characters before the cursor, only to find where the word starts, and keeps none of it; a longer word loses only its
+     * last [MAX_WORD_SCAN] characters per hold.
      */
     private fun deleteWord() {
         val ic = currentInputConnection ?: return
@@ -325,7 +328,7 @@ class ErgoKeyService : InputMethodService() {
             return
         }
         clearSwipe()
-        if (selecting || field.secure) {
+        if (selecting || !field.wordFeatures) {
             sendDownUp(KeyEvent.KEYCODE_DEL)
             refreshShift()
             return
