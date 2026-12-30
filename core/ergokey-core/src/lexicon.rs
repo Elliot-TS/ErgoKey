@@ -84,16 +84,25 @@ impl Lexicon {
 
     /// This lexicon plus personal words (a word already present keeps the higher frequency).
     pub fn with_personal(&self, personal: &[String]) -> Lexicon {
+        let zipf = PERSONAL_ZIPF10 as f32 / 10.0;
         let mut entries = self.entries.clone();
+        let index: std::collections::HashMap<&str, usize> = self
+            .entries
+            .iter()
+            .enumerate()
+            .map(|(i, e)| (e.word.as_str(), i))
+            .collect();
+        let mut added = Vec::new();
         for w in personal {
-            match entries.iter_mut().find(|e| &e.word == w) {
-                Some(e) => e.zipf = e.zipf.max(PERSONAL_ZIPF10 as f32 / 10.0),
-                None => entries.push(Entry {
+            match index.get(w.as_str()) {
+                Some(&i) => entries[i].zipf = entries[i].zipf.max(zipf),
+                None => added.push(Entry {
                     word: w.clone(),
-                    zipf: PERSONAL_ZIPF10 as f32 / 10.0,
+                    zipf,
                 }),
             }
         }
+        entries.extend(added);
         Lexicon { entries }
     }
 

@@ -24,8 +24,13 @@ object PersonalDictionary {
         emptyList()
     }
 
-    private fun save(context: Context, list: List<String>) {
-        file(context).writeText(list.joinToString("\n", postfix = if (list.isEmpty()) "" else "\n"))
+    /** Writes to a temporary file and renames it, so a failure never leaves half a list. False if it could not. */
+    private fun save(context: Context, list: List<String>): Boolean = try {
+        val tmp = File(context.filesDir, "$FILE.tmp")
+        tmp.writeText(list.joinToString("\n", postfix = if (list.isEmpty()) "" else "\n"))
+        tmp.renameTo(file(context))
+    } catch (e: Exception) {
+        false
     }
 
     /** Adds a word if the core accepts it and there is room. True if it is now in the list. */
@@ -36,7 +41,7 @@ object PersonalDictionary {
         val list = words(context)
         if (w in list) return true
         if (list.size >= MAX_WORDS) return false
-        save(context, list + w)
+        if (!save(context, list + w)) return false
         load(context, words)
         return true
     }
@@ -54,5 +59,6 @@ object PersonalDictionary {
     }
 
     /** Hands the words to the decoder's word list. */
+    @Synchronized
     fun load(context: Context, words: Words) = words.setPersonal(words(context).joinToString("\n"))
 }

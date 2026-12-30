@@ -151,7 +151,10 @@ pub struct Words {
 
 impl Words {
     fn current(&self) -> Arc<Lexicon> {
-        self.lexicon.read().map(|l| l.clone()).unwrap_or_default()
+        self.lexicon
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 }
 
@@ -174,9 +177,7 @@ impl Words {
     /// live in memory only; the app keeps the file.
     pub fn set_personal(&self, text: String) {
         let merged = Arc::new(self.base.with_personal(&Lexicon::parse_personal(&text)));
-        if let Ok(mut l) = self.lexicon.write() {
-            *l = merged;
-        }
+        *self.lexicon.write().unwrap_or_else(|e| e.into_inner()) = merged;
     }
 
     /// Whether a word is in the word list or the personal words.

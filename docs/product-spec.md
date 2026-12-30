@@ -32,7 +32,7 @@ Goal: from install to typing with no dead ends.
 
 If the user quits mid-way, reopening the app resumes at the first incomplete step. Each step says what is wrong in plain words if detection fails (e.g. "ErgoKey is installed but not turned on").
 
-**Privacy notice.** Android warns that any keyboard can see what is typed. Our screen states plainly: no network access, nothing is stored or sent. Password fields never get suggestions or swipe learning.
+**Privacy notice.** Android warns that any keyboard can see what is typed. Our screen states plainly: no network access, nothing is sent, and the only thing stored is your personal dictionary. Password fields never get suggestions or swipe learning.
 
 ## 4. Settings screen
 
