@@ -27,8 +27,7 @@ import uniffi.ergokey_ffi.Output
 interface MenuHost {
     fun openSettings()
     fun openFit()
-    /** Replace the word just swiped by alternative [i]. */
-    /** Replace the word just swiped by alternative [i]: [variant] 0 as is, 1 capitalised, 2 upper case. */
+    /** Replace the word just swiped by alternative [i]: [variant] 0 as typed, 1 capitalised, 2 upper case. */
     fun chooseWord(i: Int, variant: Int)
 }
 
@@ -415,19 +414,19 @@ class KeyboardView(
         holdPointer = -1
         val items = ArrayList<FanItem>()
         if (!secure && strokesEnabled) {
-            val words = candidates.take(5)
+            val words = candidates.take(4)
             // The first is the word already typed; the best sits in the middle of the fan, the others either side.
             val order = FanGeometry.middleOut(words.indices.toList())
             items.add(FanItem("Fit", action = { host.openFit() }))
             for (i in order) {
                 items.add(
                     FanItem(
-                        shorten(words[i], 12), value = words[i],
+                        shorten(words[i], 12),
                         action = { host.chooseWord(i, 0) },
-                        children = if (words.size > 0) listOf(
+                        children = listOf(
                             FanItem("Aa", action = { host.chooseWord(i, 1) }),
                             FanItem("AA", action = { host.chooseWord(i, 2) }),
-                        ) else emptyList(),
+                        ),
                     ),
                 )
             }
