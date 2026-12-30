@@ -39,10 +39,11 @@ object LayoutStore {
     /** The text of a layout, or null if the name is unknown or the file is too big. */
     fun read(context: Context, name: String): String? {
         if (!isKnown(context, name)) return null
-        return if (isBundled(name)) {
-            context.assets.open(name).use { readBounded(it) }
-        } else {
-            file(context, name).inputStream().use { readBounded(it) }
+        return try {
+            if (isBundled(name)) context.assets.open(name).use { readBounded(it) }
+            else file(context, name).inputStream().use { readBounded(it) }
+        } catch (e: java.io.IOException) {
+            null
         }
     }
 
@@ -52,27 +53,51 @@ object LayoutStore {
         return if (bytes.size > MAX_BYTES) null else String(bytes, Charsets.UTF_8)
     }
 
-    fun title(context: Context, name: String): String {
-        TITLE[name]?.let { return it }
-        val n = read(context, name)?.let { inspectLayout(it).name }.orEmpty()
-        return if (n.isNotBlank()) "$n (imported)" else "Imported layout"
+    private class Meta(val stamp: Long, val title: String, val short: String)
+    private val metaCache = HashMap<String, Meta>()
+
+    /** Title and button label of an imported layout, parsed once per file version; never throws. */
+    private fun meta(context: Context, name: String): Meta {
+        val stamp = try { file(context, name).lastModified() } catch (e: Exception) { 0L }
+        synchronized(metaCache) {
+            metaCache[name]?.takeIf { it.stamp == stamp }?.let { return it }
+        }
+        val n = try {
+            read(context, name)?.let { inspectLayout(it).name }.orEmpty().trim()
+        } catch (e: Exception) {
+            ""
+        }
+        val m = Meta(
+            stamp,
+            if (n.isNotEmpty()) "$n (imported)" else "Imported layout",
+            if (n.isNotEmpty()) String(Character.toChars(n.codePointAt(0))).uppercase(java.util.Locale.ROOT) else "\u2605",
+        )
+        synchronized(metaCache) { metaCache[name] = m }
+        return m
     }
 
+    fun title(context: Context, name: String): String = TITLE[name] ?: meta(context, name).title
+
     /** The few characters on the keyboard's layout button. */
-    fun shortLabel(context: Context, name: String): String {
-        SHORT[name]?.let { return it }
-        val n = read(context, name)?.let { inspectLayout(it).name }.orEmpty().trim()
-        return if (n.isNotEmpty()) n.take(2).uppercase() else "★"
-    }
+    fun shortLabel(context: Context, name: String): String = SHORT[name] ?: meta(context, name).short
 
     /** Save a layout the core has already accepted under a fresh generated name; null if all slots are used. */
     fun saveNew(context: Context, text: String): String? {
         val d = dir(context)
         d.mkdirs()
+        d.listFiles { f -> f.name.endsWith(".tmp") }?.forEach { it.delete() }
         val name = (1..MAX_CUSTOM).map { "custom-$it.json" }.firstOrNull { !file(context, it).exists() } ?: return null
         val tmp = File(d, "$name.tmp")
-        tmp.writeText(text, Charsets.UTF_8)
-        return if (tmp.renameTo(file(context, name))) name else null.also { tmp.delete() }
+        return try {
+            tmp.outputStream().use { out ->
+                out.write(text.toByteArray(Charsets.UTF_8))
+                out.fd.sync()
+            }
+            if (tmp.renameTo(file(context, name))) name else null.also { tmp.delete() }
+        } catch (e: Exception) {
+            tmp.delete()
+            null
+        }
     }
 
     fun delete(context: Context, name: String) {

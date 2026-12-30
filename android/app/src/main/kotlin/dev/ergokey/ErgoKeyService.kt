@@ -75,7 +75,8 @@ class ErgoKeyService : InputMethodService() {
     /** Switch between the bundled layouts and remember the choice. */
     private fun nextLayout(): String {
         val all = LayoutStore.all(this)
-        return all[(all.indexOf(layoutFile) + 1) % all.size]
+        val current = Prefs.layoutFile(this) // the settings screen may have changed or deleted layouts
+        return all[(all.indexOf(current) + 1) % all.size]
     }
 
     /** What the layout button shows: the layout it would switch to. */

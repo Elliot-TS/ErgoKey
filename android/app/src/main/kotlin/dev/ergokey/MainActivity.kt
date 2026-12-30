@@ -16,6 +16,7 @@ import android.widget.RadioGroup
 import android.widget.SeekBar
 import android.widget.LinearLayout
 import android.widget.TextView
+import uniffi.ergokey_ffi.LayoutReport
 import uniffi.ergokey_ffi.inspectLayout
 
 /**
@@ -147,20 +148,27 @@ class MainActivity : Activity() {
         importFrom(uri)
     }
 
-    /** Read a chosen file, let the core judge it, show what it would type, and install only if the person agrees. */
+    /** Read a chosen file off the main thread (a provider may be slow), then judge it on the main thread. */
     private fun importFrom(uri: Uri) {
-        val text = try {
-            contentResolver.openInputStream(uri)?.use { LayoutStore.readBounded(it) }
-        } catch (e: Exception) {
-            null
-        }
-        if (text == null) {
+        Toast.makeText(this, "Reading the file\u2026", Toast.LENGTH_SHORT).show()
+        Thread {
+            val text = try {
+                contentResolver.openInputStream(uri)?.use { LayoutStore.readBounded(it) }
+            } catch (e: Exception) {
+                null
+            }
+            val report = try { text?.let { inspectLayout(it) } } catch (e: Exception) { null }
+            runOnUiThread { if (!isDestroyed) judge(text, report) }
+        }.start()
+    }
+
+    private fun judge(text: String?, report: LayoutReport?) {
+        if (text == null || report == null) {
             info("Cannot import", "The file could not be read, or it is larger than ${LayoutStore.MAX_BYTES / 1024} KiB.")
             return
         }
-        val report = inspectLayout(text)
         if (!report.ok) {
-            info("This layout was refused", report.errors.take(5).joinToString("\n") { "\u2022 $it" })
+            info("This layout was refused", report.errors.take(3).joinToString("\n") { "\u2022 $it" }.take(600))
             return
         }
         val typed = if (report.enteredTexts.isEmpty()) {
@@ -172,13 +180,13 @@ class MainActivity : Activity() {
         }
         val name = report.name.ifBlank { "Unnamed layout" }
         val warn = if (report.warnings.isEmpty()) "" else "\n\n${report.warnings.size} warning(s), for example: ${report.warnings.first()}"
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle("Import \u201C$name\u201D?")
             .setMessage("$typed$warn\n\nA layout cannot send newlines after other text, and every file is checked again each time it loads.")
             .setPositiveButton("Import") { _, _ ->
                 val saved = LayoutStore.saveNew(this, text)
                 if (saved == null) {
-                    info("Cannot import", "You can keep up to ${LayoutStore.MAX_CUSTOM} imported layouts. Delete one first.")
+                    info("Cannot import", "The layout could not be saved. You can keep up to ${LayoutStore.MAX_CUSTOM} imported layouts; delete one first.")
                 } else {
                     Prefs.setLayoutFile(this, saved)
                     refreshLayouts()
@@ -186,7 +194,10 @@ class MainActivity : Activity() {
                 }
             }
             .setNegativeButton("Cancel", null)
-            .show()
+            .create()
+        dialog.show()
+        dialog.window?.decorView?.filterTouchesWhenObscured = true // no tapping through an overlay
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus() // Cancel is the default
     }
 
     private fun confirmDelete(file: String, done: () -> Unit) {

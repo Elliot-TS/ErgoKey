@@ -150,6 +150,25 @@ pub struct LayoutReport {
     pub entered_texts: Vec<String>,
 }
 
+/// Text taken from a file, made safe to show: no control or hidden characters, at most 120 characters.
+fn shown(s: &str) -> String {
+    let mut out: String = s
+        .chars()
+        .take(120)
+        .map(|c| {
+            if c.is_control() || ergokey_core::layout::unsafe_text(&c.to_string()).is_some() {
+                '?'
+            } else {
+                c
+            }
+        })
+        .collect();
+    if s.chars().count() > 120 {
+        out.push('\u{2026}');
+    }
+    out
+}
+
 /// Check a layout file without installing it. Never panics; oversize, malformed or unsafe files
 /// come back with `ok = false` and the reasons.
 #[uniffi::export]
@@ -160,7 +179,7 @@ pub fn inspect_layout(layout_json: String) -> LayoutReport {
             return LayoutReport {
                 ok: false,
                 name: String::new(),
-                errors: vec![e.to_string()],
+                errors: vec![shown(&e.to_string())],
                 warnings: vec![],
                 entered_texts: vec![],
             }
@@ -171,8 +190,8 @@ pub fn inspect_layout(layout_json: String) -> LayoutReport {
     let mut warnings = vec![];
     for i in &report.issues {
         match i.severity {
-            ergokey_core::layout::Severity::Error => errors.push(i.message.clone()),
-            ergokey_core::layout::Severity::Warning => warnings.push(i.message.clone()),
+            ergokey_core::layout::Severity::Error => errors.push(shown(&i.message)),
+            ergokey_core::layout::Severity::Warning => warnings.push(shown(&i.message)),
         }
     }
     LayoutReport {
@@ -640,6 +659,24 @@ mod inspect_tests {
             "{:?}",
             r.entered_texts
         );
+    }
+
+    #[test]
+    fn error_text_from_a_hostile_file_is_short_and_plain() {
+        let json = bundled("QWERTY.json").replacen(
+            "thumb-keyboard",
+            &format!("fake\\nIMPORT SUCCEEDED \\u202e{}", "x".repeat(5000)),
+            1,
+        );
+        let r = inspect_layout(json);
+        assert!(!r.ok);
+        for e in &r.errors {
+            assert!(e.chars().count() <= 121, "{}", e.chars().count());
+            assert!(
+                !e.chars().any(|c| c.is_control() || c == '\u{202e}'),
+                "{e:?}"
+            );
+        }
     }
 
     #[test]
