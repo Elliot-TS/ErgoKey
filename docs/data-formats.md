@@ -1,5 +1,9 @@
 # Data formats
 
+## The four kinds of data
+
+Decision [0009](decisions/0009-geometry-mapping-and-settings-are-separate.md) keeps four things apart: **geometry** (where keys are and where darts point), **mapping** (what keys and darts type), **fit** (scale, turn and shift of one geometry for one hand) and **settings** (app-wide choices). Today's files (version 1) hold geometry and one mapping together; the version 2 package (below) separates them. The app reads both.
+
 ## Layout
 
 `thumb-keyboard` version 1, as already defined and exported by the designer. Full description: [research/arc-grid/07-keyboard-json.md](research/arc-grid/07-keyboard-json.md). Bundled examples are in [`layouts/`](../layouts/) (`QWERTY.json`, `12-key.json`); the `*-arcs.json` files are design-tool exports and are **not** read by the keyboard.
@@ -30,9 +34,30 @@ Layout files are untrusted (decision 0007). `Layout::parse` refuses a file that 
 
 `Layout::entered_texts()` lists every multi-character text a layout can enter, for the import report.
 
+## Keyboard package (version 2, planned: M2-10)
+
+One file with one geometry and one or more mappings. Keys carry stable ids; a mapping is a table from key id to its tap and one label per dart (in the geometry's dart order). A mapping can be applied to any geometry with the same ids and is refused otherwise.
+
+```json
+{
+  "format": "thumb-keyboard", "version": 2,
+  "id": "qwerty-arc", "name": "QWERTY arcs",
+  "geometry": {
+    "screen": { "width": 58.1, "height": 128.65 }, "keyDiameter": 6.64, "swipeThreshold": 2.49,
+    "pages": { "base": { "keys": [ { "id": "k01", "x": 42.76, "y": 63.74, "darts": [84, 264] } ] } }
+  },
+  "mappings": {
+    "default": "qwerty",
+    "items": { "qwerty": { "name": "QWERTY", "pages": { "base": { "k01": { "tap": "o", "darts": ["!", null] } } } } }
+  }
+}
+```
+
+A version 1 file converts to this in memory: its keys get ids by position, its labels become the mapping `default`. A mapping travels alone as `thumb-keyboard-mapping` (geometry id, key-id fingerprint, the table). All limits above apply to both parts.
+
 ## Settings
 
-One JSON file in app-private storage. Unknown fields are ignored; a missing field takes its default. `version` is bumped when meaning changes, and the core migrates older files.
+The core defines the settings: names, defaults, allowed ranges and groups. Each shell keeps them in its own native private store (Android: private preferences); the core clamps every value it is given, and anything missing or not valid takes its default. Settings are app-wide, except the **fit** (per keyboard and hand) and the chosen mapping (per keyboard). The JSON below shows the shape for documentation and for a later backup export; it is not a file the app reads today.
 
 ```json
 {

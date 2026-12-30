@@ -4,7 +4,7 @@ Kanban-style: one milestone in progress at a time, each ending in something the 
 
 Order follows the **tracer bullet** idea: get a thin, real slice through every layer first ([principles](principles.md)).
 
-**Order: M0, M1, M2, M4, M5, M3, M6, M7.** Adjust to Fit (M3) comes after Dart polish (M5); IDs stay as they are so commits and issues keep their meaning. Security work ([security.md](security.md), decision 0007) is part of M2 and M4, not a later phase.
+**Order: M0, M1, M2, M4, M5, M3, M8, M6, M7.** Adjust to Fit (M3) comes after Dart polish (M5), and the character mapping editor (M8) comes before onboarding and the tutorial (M6); IDs stay as they are so commits and issues keep their meaning. Security work ([security.md](security.md), decision 0007) is part of M2 and M4, not a later phase.
 
 ## M0. Foundations
 *Done when: the repo builds and tests run empty on CI.*
@@ -31,6 +31,9 @@ Order follows the **tracer bullet** idea: get a thin, real slice through every l
 - M2-6 Haptics and swipe-trail toggles *(done; dart hints come with M5-1)*
 - M2-7 Field awareness: password and no-learning fields *(done)*
 - M2-8 Security CI: manifest permission allowlist, pinned actions, `--locked`, `cargo audit` *(done; merged-APK check later)*
+- M2-9 Settings and keyboard polish pass: grouped settings, themes, the layout picker, a nicer fit screen with handles, dart previews placed above the key, per-keyboard fit storage (decision 0009)
+- M2-10 Keyboard package v2 in the core: geometry with key ids plus named mappings, v1 files converted on read, mapping-only files, same limits as v1 ([decision 0009](decisions/0009-geometry-mapping-and-settings-are-separate.md)); tests with hostile files
+- M2-11 Library: index of presets, mine and imported; select a keyboard and a mapping; duplicate, rename, export; a preview of each shape
 - M2-9 Release build hygiene: `-PrustRelease`, path remapping, no cloud backup or device transfer *(done)*
 - M2-10 Switch layout (QWERTY / 12-key) from the settings screen and from the keyboard *(done)*
 
@@ -59,6 +62,15 @@ Order follows the **tracer bullet** idea: get a thin, real slice through every l
 - M3-4 Per-hand fit storage *(done: four numbers per hand in private settings; missing or non-finite values mean no fit)*
 
 The dart distance stays the same physical distance whatever the size: the core divides its threshold by the fit scale. The preview and hint angles turn with the keyboard. Still to check by hand on a phone: turning a keyboard far from upright, and the left hand's fit.
+
+## M8. Character mapping
+*Done when: a user can change what keys type, on the phone, without touching shapes, and share the result.*
+Needs M2-10 and M2-11. Not a shape editor: keys never move.
+- M8-1 Mapping model in the core: edit a tap or a dart label with the same limits and checks as import; reset a key; reset a mapping
+- M8-2 Mapping screen: the keyboard drawn large, tap a key to edit its tap and each dart; layer tabs; a dart is shown at its real angle
+- M8-3 Mapping library: duplicate a preset's mapping, rename, delete, switch mapping on a keyboard, export and import a mapping on its own
+- M8-4 Safety: edits go through the same import report (a text longer than one character is listed and confirmed); never a newline after other characters
+- M8-5 Tests: round trip, hostile edits, switching mappings keeps the fit
 
 ## M6. Onboarding and tutorial
 - M6-1 Enable and select steps with detection and resume
