@@ -31,7 +31,7 @@ class ErgoKeyService : InputMethodService() {
     private var lastWord: String? = null
     private var lastCandidates: List<String> = emptyList()
     private var lastCapitalised = false
-    private var lastLead = false
+    private var lastLead = ""
     private var lastShiftBefore = false
     private var field = FieldKind.SAFE
     private var view: KeyboardView? = null
@@ -160,8 +160,8 @@ class ErgoKeyService : InputMethodService() {
         ic.beginBatchEdit()
         try {
             val lead = needsSpaceBefore()
-            if (lead) {
-                ic.commitText(" ", 1)
+            if (lead.isNotEmpty()) {
+                ic.commitText(lead, 1)
                 refreshShift() // a sentence end followed by the space now asks for a capital
             }
             commitWord(candidates, 0, shift, lead, before)
@@ -174,22 +174,28 @@ class ErgoKeyService : InputMethodService() {
      * Whether a swiped word needs a space in front of it. At most two characters before the cursor
      * are read: the second only to tell an opening quote (`"word`) from a closing one (`"word" and`).
      */
-    private fun needsSpaceBefore(): Boolean {
-        val before = currentInputConnection?.getTextBeforeCursor(2, 0)?.toString().orEmpty()
-        val c = before.lastOrNull() ?: return false
-        if (c.isWhitespace()) return false
+    private fun needsSpaceBefore(): String {
+        val two = Prefs.twoSpaces(this)
+        val before = currentInputConnection?.getTextBeforeCursor(if (two) 3 else 2, 0)?.toString().orEmpty()
+        val c = before.lastOrNull() ?: return ""
+        if (c.isWhitespace()) {
+            // With two spaces after a sentence, a lone space after its end gets the second one.
+            val n = before.length
+            return if (two && c == ' ' && n >= 2 && before[n - 2] in SENTENCE_END && (n < 3 || !before[n - 3].isWhitespace())) " " else ""
+        }
+        val sp = if (two && c in SENTENCE_END) "  " else " "
         if (c == '"' || c == '\'') {
             val prev = before.dropLast(1).lastOrNull()
-            return prev != null && !prev.isWhitespace() && prev !in NO_SPACE_AFTER
+            return if (prev != null && !prev.isWhitespace() && prev !in NO_SPACE_AFTER) " " else ""
         }
-        return c !in NO_SPACE_AFTER
+        return if (c !in NO_SPACE_AFTER) sp else ""
     }
 
-    private fun commitWord(candidates: List<String>, index: Int, capitalise: Boolean, lead: Boolean, shiftBefore: Boolean, text: String? = null) {
+    private fun commitWord(candidates: List<String>, index: Int, capitalise: Boolean, lead: String, shiftBefore: Boolean, text: String? = null) {
         val ic = currentInputConnection ?: return
         var w = text ?: candidates[index]
         if (capitalise) w = w.replaceFirstChar { it.uppercase() }
-        val text = if (lead) " $w" else w
+        val text = lead + w
         ic.commitText(w, 1)
         lastWord = text
         lastLead = lead
@@ -220,7 +226,7 @@ class ErgoKeyService : InputMethodService() {
         // Remove the word but leave its leading space in place, then put the chosen word after it.
         ic.beginBatchEdit()
         try {
-            ic.deleteSurroundingText(prev.length - (if (lastLead) 1 else 0), 0)
+            ic.deleteSurroundingText(prev.length - lastLead.length, 0)
             // The candidate list itself stays as the engine gave it; only the typed text takes the chosen form.
             val w = lastCandidates[i]
             val text = when (variant) {
@@ -253,6 +259,12 @@ class ErgoKeyService : InputMethodService() {
         // Only text fields have capitalisation flags: in a number field the same bit means "decimal".
         val isText = (info.inputType and android.text.InputType.TYPE_MASK_CLASS) == android.text.InputType.TYPE_CLASS_TEXT
         shift = isText && !field.secure && Prefs.autoCapitalise(this) && ic.getCursorCapsMode(info.inputType) != 0
+        // With two spaces after a sentence, a single space after a full stop (an abbreviation) is not a sentence end.
+        if (shift && field.wordFeatures && Prefs.twoSpaces(this)) {
+            val b = ic.getTextBeforeCursor(3, 0)?.toString().orEmpty()
+            val n = b.length
+            if (n >= 2 && b[n - 1] == ' ' && b[n - 2] in SENTENCE_END && (n < 3 || !b[n - 3].isWhitespace())) shift = false
+        }
     }
 
     private fun onOutput(out: Output) {
@@ -334,7 +346,7 @@ class ErgoKeyService : InputMethodService() {
         val before = ic.getTextBeforeCursor(2, 0)?.toString() ?: return false
         if (before.length != 2 || before[1] != ' ' || !before[0].isLetterOrDigit()) return false
         ic.deleteSurroundingText(1, 0)
-        ic.commitText(". ", 1)
+        ic.commitText(if (Prefs.twoSpaces(this)) ".  " else ". ", 1)
         return true
     }
 
@@ -452,6 +464,7 @@ class ErgoKeyService : InputMethodService() {
         /** How much text before the cursor delete-word looks at, in characters. */
         const val MAX_WORD_SCAN = 64
         /** After these, a swiped word follows directly (opening brackets and quotes, joiners). */
+        const val SENTENCE_END = ".!?"
         const val NO_SPACE_AFTER = "([{\u201C\u2018\u00BF\u00A1/\\-@#$"
     }
 }
