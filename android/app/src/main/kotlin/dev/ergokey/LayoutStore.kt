@@ -47,10 +47,24 @@ object LayoutStore {
         }
     }
 
+    /** An engine for a layout without a word list (previews, the fit screen); null if it cannot be loaded. */
+    fun engine(context: Context, name: String): uniffi.ergokey_ffi.Engine? = try {
+        read(context, name)?.let { uniffi.ergokey_ffi.Engine(it, null) }
+    } catch (e: Exception) {
+        null
+    }
+
     /** At most [MAX_BYTES] bytes of UTF-8 text; null when the stream holds more. */
     fun readBounded(stream: InputStream): String? {
-        val bytes = stream.readNBytes(MAX_BYTES + 1)
-        return if (bytes.size > MAX_BYTES) null else String(bytes, Charsets.UTF_8)
+        // Not readNBytes(int): that is API 33 and the minimum is 30.
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        while (out.size() <= MAX_BYTES) {
+            val n = stream.read(buf, 0, minOf(buf.size, MAX_BYTES + 1 - out.size()))
+            if (n < 0) break
+            out.write(buf, 0, n)
+        }
+        return if (out.size() > MAX_BYTES) null else String(out.toByteArray(), Charsets.UTF_8)
     }
 
     private class Meta(val stamp: Long, val title: String, val short: String)
@@ -87,6 +101,7 @@ object LayoutStore {
         d.mkdirs()
         d.listFiles { f -> f.name.endsWith(".tmp") }?.forEach { it.delete() }
         val name = (1..MAX_CUSTOM).map { "custom-$it.json" }.firstOrNull { !file(context, it).exists() } ?: return null
+        Prefs.resetFit(context, name) // a new file never inherits the fit of an earlier one in its slot
         val tmp = File(d, "$name.tmp")
         return try {
             tmp.outputStream().use { out ->
