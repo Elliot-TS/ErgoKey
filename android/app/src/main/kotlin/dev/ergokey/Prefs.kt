@@ -62,6 +62,9 @@ object Prefs {
     fun trail(context: Context) = prefs(context).getBoolean("trail", true)
     fun setTrail(context: Context, v: Boolean) = prefs(context).edit().putBoolean("trail", v).apply()
 
+    fun preview(context: Context) = prefs(context).getBoolean("preview", true)
+    fun setPreview(context: Context, v: Boolean) = prefs(context).edit().putBoolean("preview", v).apply()
+
     /** A straight move slower than this is a word swipe, not a flick. */
     fun strokeMs(context: Context) = prefs(context).getInt("stroke_ms", DEFAULT_STROKE_MS).coerceIn(MIN_STROKE_MS, MAX_STROKE_MS)
     fun setStrokeMs(context: Context, v: Int) =

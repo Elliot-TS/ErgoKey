@@ -53,6 +53,7 @@ class MainActivity : Activity() {
         root.addView(layoutGroup, LinearLayout.LayoutParams(match, wrap))
         root.addView(check("Left-handed (mirror the keyboard)", Prefs.leftHanded(this)) { Prefs.setLeftHanded(this, it) }, LinearLayout.LayoutParams(match, wrap))
         root.addView(check("Haptic feedback (also needs Android touch feedback on)", Prefs.haptics(this)) { Prefs.setHaptics(this, it) }, LinearLayout.LayoutParams(match, wrap))
+        root.addView(check("Show what a dart will type", Prefs.preview(this)) { Prefs.setPreview(this, it) }, LinearLayout.LayoutParams(match, wrap))
         root.addView(check("Show the swipe trail", Prefs.trail(this)) { Prefs.setTrail(this, it) }, LinearLayout.LayoutParams(match, wrap))
 
         val speed = TextView(this).apply { setPadding(pad, pad, pad, 0) }
