@@ -394,37 +394,42 @@ class KeyboardView(
         strokeJoin = Paint.Join.ROUND
     }
 
-    /** What each dart types, set toward its direction inside the key, with a small arrow head on the rim. */
+    private val chevronPath = Path()
+
+    /**
+     * What each dart types, set toward its direction inside the key, with a small arrow head near
+     * the rim. These are the layout's own captions, not what is being typed, so they are drawn in
+     * password fields too (the preview and trail, which do reveal input, are not).
+     */
     private fun drawHints(canvas: Canvas, k: KeyView, cx: Float, cy: Float, radius: Float) {
         if (k.darts.isEmpty()) return
-        hintPaint.textSize = radius * 0.5f
+        val size = radius * 0.46f
         chevronPaint.strokeWidth = radius * 0.08f
         for (d in k.darts) {
-            val a = Math.toRadians(d.angle)
-            // Layout y points up, the screen's y points down; the mirror flips x.
-            val ux = (if (leftHanded) -Math.cos(a) else Math.cos(a)).toFloat()
-            val uy = (-Math.sin(a)).toFloat()
-            val text = if (d.label.length > 3) d.label.take(2) + "\u2026" else d.label
+            val dir = Hints.direction(d.angle, leftHanded)
+            val ux = dir.first
+            val uy = dir.second
+            var text = Hints.shorten(d.label)
+            if (shifted && text.codePointCount(0, text.length) == 1) text = text.uppercase()
             if (text.isBlank()) continue
-            val tx = cx + ux * radius * 0.56f
-            val ty = cy + uy * radius * 0.56f
+            hintPaint.textSize = size
             val wide = hintPaint.measureText(text)
-            val full = hintPaint.textSize
-            if (wide > radius * 0.7f) hintPaint.textSize = full * radius * 0.7f / wide
-            canvas.drawText(text, tx, ty + hintPaint.textSize / 3, hintPaint)
-            hintPaint.textSize = full
-            // A small arrow head just inside the rim, pointing outwards.
-            val rr = radius * 0.86f
+            val cap = radius * (if (Math.abs(ux) > 0.7f) 0.5f else 0.7f) // sideways darts have less room
+            if (wide > cap) hintPaint.textSize = size * cap / wide
+            val dist = radius * 0.6f
+            canvas.drawText(text, cx + ux * dist, cy + uy * dist + hintPaint.textSize / 3, hintPaint)
+            // A small arrow head on the rim, pointing outwards.
+            val rr = radius * 0.9f
             val px = cx + ux * rr
             val py = cy + uy * rr
-            val s = radius * 0.09f
-            val nx = -uy // perpendicular
+            val e = radius * 0.08f
+            val nx = -uy
             val ny = ux
-            val path = Path()
-            path.moveTo(px - ux * s + nx * s, py - uy * s + ny * s)
-            path.lineTo(px, py)
-            path.lineTo(px - ux * s - nx * s, py - uy * s - ny * s)
-            canvas.drawPath(path, chevronPaint)
+            chevronPath.reset()
+            chevronPath.moveTo(px - ux * e + nx * e, py - uy * e + ny * e)
+            chevronPath.lineTo(px, py)
+            chevronPath.lineTo(px - ux * e - nx * e, py - uy * e - ny * e)
+            canvas.drawPath(chevronPath, chevronPaint)
         }
     }
 }
