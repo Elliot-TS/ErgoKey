@@ -55,6 +55,8 @@ One file with one geometry and one or more mappings. Keys carry stable ids; a ma
 
 Ids are 1–32 letters, digits, `_`, `-`, `.` and unique in the package; a package has 1–8 mappings and a `base` page; a mapping names only keys and pages that exist and gives at most one label per dart. The core reads either version into the same `Layout` (`Layout::parse` accepts both; a version 2 file uses its default mapping), and the app can already install a version 2 file. A version 1 file converts to this in memory: its keys get ids by position, its labels become the mapping `default`. A mapping travels alone as `thumb-keyboard-mapping` (geometry id, key-id fingerprint, the table). All limits above apply to both parts.
 
+On the phone, a user's own mappings are `thumb-keyboard-mapping` files in private storage (`mappings/<keyboard file>.<1-8>.json`, mapping id `user-N`), next to the keyboard they belong to; the core adds them to the package when it loads (a file for another keyboard is skipped) and re-checks every one with the import limits.
+
 ## Settings
 
 The core defines the settings: names, defaults, allowed ranges and groups. Each shell keeps them in its own native private store (Android: private preferences); the core clamps every value it is given, and anything missing or not valid takes its default. Settings are app-wide, except the **fit** (per keyboard and hand) and the chosen mapping (per keyboard). The JSON below shows the shape for documentation and for a later backup export; it is not a file the app reads today.

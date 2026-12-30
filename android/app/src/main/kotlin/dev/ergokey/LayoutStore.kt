@@ -47,12 +47,52 @@ object LayoutStore {
         }
     }
 
+    // ---- the user's own mappings: one small file each, next to the keyboard they belong to ----
+    const val MAX_USER_MAPPINGS = 8
+    private fun mapFile(context: Context, layout: String, n: Int) = File(File(context.filesDir, "mappings"), "$layout.$n.json")
+
+    /** Files of the user's mappings for a keyboard, slot 1 to 8 (`user-N` is the mapping id inside). */
+    private fun userFiles(context: Context, layout: String): List<Pair<Int, File>> =
+        if (!isKnown(context, layout)) emptyList()
+        else (1..MAX_USER_MAPPINGS).map { it to mapFile(context, layout, it) }.filter { it.second.isFile }
+
+    fun userMappings(context: Context, layout: String): List<String> =
+        userFiles(context, layout).mapNotNull { (_, f) -> try { f.inputStream().use { readBounded(it) } } catch (e: java.io.IOException) { null } }
+
+    /** Slots (1 to 8) that have a file, whether or not the core accepts it, so a new copy never takes one over. */
+    fun usedUserSlots(context: Context, layout: String): Set<Int> = userFiles(context, layout).map { it.first }.toSet()
+
+    /** Write or (with null) remove one user mapping file; touches no other slot. */
+    fun saveUserMapping(context: Context, layout: String, n: Int, text: String?) {
+        if (!isKnown(context, layout) || n !in 1..MAX_USER_MAPPINGS) return
+        val d = File(context.filesDir, "mappings")
+        d.mkdirs()
+        val f = mapFile(context, layout, n)
+        if (text == null) { f.delete(); return }
+        if (text.length > MAX_BYTES) return
+        val tmp = File(d, "$layout.$n.tmp")
+        try {
+            tmp.outputStream().use { it.write(text.toByteArray(Charsets.UTF_8)); it.fd.sync() }
+            if (!tmp.renameTo(f)) tmp.delete()
+        } catch (e: Exception) { tmp.delete() }
+        synchronized(mapsCache) { mapsCache.remove(layout) }
+    }
+
+    fun deleteUserMappings(context: Context, layout: String) {
+        if (CUSTOM.matches(layout)) for (n in 1..MAX_USER_MAPPINGS) mapFile(context, layout, n).delete()
+        synchronized(mapsCache) { mapsCache.remove(layout) }
+    }
+
+    /** Changes whenever the user's mapping files for a keyboard change; the keyboard service compares it to reload. */
+    fun userStamp(context: Context, layout: String): Long =
+        userFiles(context, layout).sumOf { (n, f) -> f.lastModified() + n * 31L + f.length() }
+
     /** An engine for a layout with the chosen mapping (the file's default if that is gone); throws if the layout is unusable. */
     fun newEngine(context: Context, name: String, words: uniffi.ergokey_ffi.Words?): uniffi.ergokey_ffi.Engine {
         val text = read(context, name) ?: error("unknown or oversize layout")
         val id = Prefs.mapping(context, name)
         if (id.isNotEmpty()) {
-            try { return uniffi.ergokey_ffi.Engine.withMapping(text, id, words) } catch (e: Exception) { /* fall back to the default */ }
+            try { return uniffi.ergokey_ffi.Engine.withUserMappings(text, userMappings(context, name), id, words) } catch (e: Exception) { /* fall back to the default */ }
         }
         return uniffi.ergokey_ffi.Engine(text, words)
     }
@@ -62,11 +102,12 @@ object LayoutStore {
 
     /** Mappings and default of a layout, parsed once per file version (the picker and main screen ask often); never throws. */
     private fun maps(context: Context, name: String): Maps {
-        val stamp = try { file(context, name).lastModified() } catch (e: Exception) { 0L }
+        val stamp = try { file(context, name).lastModified() + userStamp(context, name) } catch (e: Exception) { 0L }
         synchronized(mapsCache) { mapsCache[name]?.takeIf { it.stamp == stamp }?.let { return it } }
         val m = try {
-            val r = read(context, name)?.let { inspectLayout(it) }
-            Maps(stamp, r?.mappings.orEmpty(), r?.defaultMapping.orEmpty())
+            val text = read(context, name)
+            val r = text?.let { inspectLayout(it) }
+            Maps(stamp, text?.let { uniffi.ergokey_ffi.layoutMappingsWith(it, userMappings(context, name)) }.orEmpty(), r?.defaultMapping.orEmpty())
         } catch (e: Exception) {
             Maps(stamp, emptyList(), "")
         }
@@ -139,6 +180,7 @@ object LayoutStore {
         d.listFiles { f -> f.name.endsWith(".tmp") }?.forEach { it.delete() }
         val name = (1..MAX_CUSTOM).map { "custom-$it.json" }.firstOrNull { !file(context, it).exists() } ?: return null
         Prefs.setMapping(context, name, "")
+        deleteUserMappings(context, name) // a new file never inherits the mappings of an earlier one in its slot
         Prefs.resetFit(context, name) // a new file never inherits the fit of an earlier one in its slot
         val tmp = File(d, "$name.tmp")
         return try {
@@ -154,6 +196,7 @@ object LayoutStore {
     }
 
     fun delete(context: Context, name: String) {
+        deleteUserMappings(context, name)
         if (CUSTOM.matches(name)) file(context, name).delete()
     }
 }

@@ -66,11 +66,11 @@ The dart distance stays the same physical distance whatever the size: the core d
 ## M8. Character mapping
 *Done when: a user can change what keys type, on the phone, without touching shapes, and share the result.*
 Needs M2-10 and M2-11. Not a shape editor: keys never move.
-- M8-1 Mapping model in the core: edit a tap or a dart label with the same limits and checks as import; reset a key; reset a mapping
-- M8-2 Mapping screen: the keyboard drawn large, tap a key to edit its tap and each dart; layer tabs; a dart is shown at its real angle
-- M8-3 Mapping library: duplicate a preset's mapping, rename, delete, switch mapping on a keyboard, export and import a mapping on its own
-- M8-4 Safety: edits go through the same import report (a text longer than one character is listed and confirmed); never a newline after other characters
-- M8-5 Tests: round trip, hostile edits, switching mappings keeps the fit
+- M8-1 Mapping model in the core: edit a tap or a dart label with the same limits and checks as import; reset a key; reset a mapping *(done: `set_label`, duplicate, rename, remove; keys that do an action are fixed; reset = make a new copy of the preset)*
+- M8-2 Mapping screen: the keyboard drawn large, tap a key to edit its tap and each dart; layer tabs; a dart is shown at its real angle *(done: `MappingActivity`, opened from "Edit keys" on each keyboard in the picker)*
+- M8-3 Mapping library: duplicate a preset's mapping, rename, delete, switch mapping on a keyboard, export and import a mapping on its own *(done except importing a mapping file on its own: user mappings are small files per keyboard, up to 8, and can be exported)*
+- M8-4 Safety: edits go through the same import report (a text longer than one character is listed and confirmed); never a newline after other characters *(done)*
+- M8-5 Tests: round trip, hostile edits, switching mappings keeps the fit *(done in the core and FFI; the fit is stored per keyboard, so it is untouched by a mapping change)*
 
 ## M6. Onboarding and tutorial
 - M6-1 Enable and select steps with detection and resume

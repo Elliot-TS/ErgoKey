@@ -614,6 +614,126 @@ impl Package {
         Ok(raw.id)
     }
 
+    /// A keyboard with the user's own mapping files added; a file that does not fit it is skipped.
+    pub fn with_user_mappings(json: &str, user: &[String]) -> Result<Package, LayoutError> {
+        let mut p = Package::parse(json)?;
+        for f in user.iter().take(MAX_MAPPINGS) {
+            let _ = p.add_mapping(f);
+        }
+        Ok(p)
+    }
+
+    /// Copy a mapping under a new id and name (the way to edit a preset: edit the copy).
+    pub fn duplicate_mapping(
+        &mut self,
+        from: &str,
+        id: &str,
+        name: &str,
+    ) -> Result<(), LayoutError> {
+        check_id("a mapping id", id)?;
+        check_name("a mapping's name", name)?;
+        if self.mappings.contains_key(id) {
+            return Err(LayoutError::Invalid(format!(
+                "there is already a mapping \"{}\"",
+                safe(id)
+            )));
+        }
+        if self.mappings.len() >= MAX_MAPPINGS {
+            return Err(LayoutError::Invalid(format!(
+                "a keyboard may have at most {MAX_MAPPINGS} mappings"
+            )));
+        }
+        let mut m = self
+            .mappings
+            .get(from)
+            .ok_or_else(|| LayoutError::Invalid(format!("no mapping \"{}\"", safe(from))))?
+            .clone();
+        m.name = name.to_string();
+        self.mappings.insert(id.to_string(), m);
+        Ok(())
+    }
+
+    pub fn rename_mapping(&mut self, id: &str, name: &str) -> Result<(), LayoutError> {
+        check_name("a mapping's name", name)?;
+        let m = self
+            .mappings
+            .get_mut(id)
+            .ok_or_else(|| LayoutError::Invalid(format!("no mapping \"{}\"", safe(id))))?;
+        m.name = name.to_string();
+        Ok(())
+    }
+
+    /// Remove a mapping; the default one and the last one stay.
+    pub fn remove_mapping(&mut self, id: &str) -> Result<(), LayoutError> {
+        if id == self.default_mapping || self.mappings.len() <= 1 {
+            return Err(LayoutError::Invalid(
+                "the default mapping cannot be removed".into(),
+            ));
+        }
+        self.mappings.remove(id);
+        Ok(())
+    }
+
+    /// Change what a key types in one mapping: `slot` is `None` for the tap or the dart's index.
+    /// `text` is plain text (empty means nothing); it goes through the same checks as an imported
+    /// file (length, no control or hidden characters, a newline or tab only on its own). Keys that
+    /// do an action (backspace, shift, layer switches, cursor keys) are fixed and cannot be
+    /// replaced, so a mapping can never remove the way back to the base layer.
+    pub fn set_label(
+        &mut self,
+        mapping: &str,
+        page: &str,
+        key: &str,
+        slot: Option<usize>,
+        text: &str,
+    ) -> Result<(), LayoutError> {
+        let geo = self
+            .page_named(page)
+            .ok_or_else(|| LayoutError::Invalid("no such page".into()))?;
+        let k = geo
+            .keys
+            .iter()
+            .find(|k| k.id == key)
+            .ok_or_else(|| LayoutError::Invalid("no such key".into()))?;
+        if let Some(i) = slot {
+            if i >= k.darts.len() {
+                return Err(LayoutError::Invalid("the key has no such dart".into()));
+            }
+        }
+        let label = if text.is_empty() {
+            Label::None
+        } else {
+            check_text("the text", text)?;
+            Label::Text(text.to_string())
+        };
+        let darts = k.darts.len();
+        let m = self
+            .mappings
+            .get_mut(mapping)
+            .ok_or_else(|| LayoutError::Invalid(format!("no mapping \"{}\"", safe(mapping))))?;
+        let e = m
+            .pages
+            .entry(page.to_string())
+            .or_default()
+            .entry(key.to_string())
+            .or_insert_with(|| Entry {
+                tap: Label::None,
+                darts: vec![],
+            });
+        e.darts.resize(darts, Label::None);
+        let target = match slot {
+            None => &mut e.tap,
+            Some(i) => &mut e.darts[i],
+        };
+        if matches!(target, Label::Action(_) | Label::Accent { .. }) {
+            return Err(LayoutError::Invalid(
+                "a key that does an action or types a dead-key mark cannot be changed".into(),
+            ));
+        }
+        *target = label;
+        Ok(())
+    }
+
     /// One mapping as a `thumb-keyboard-mapping` file, to share on its own.
     pub fn mapping_json(&self, id: &str) -> Option<String> {
         let m = self.mappings.get(id)?;
