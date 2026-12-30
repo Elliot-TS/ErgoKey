@@ -35,6 +35,7 @@ class ThemeTest {
             assertTrue("${t.id} bubble text", contrast(t.bubbleText, t.bubble) >= 7.0)
             assertTrue("${t.id} settings text", contrast(t.text, t.panel) >= 7.0)
             assertTrue("${t.id} dim text", contrast(t.textDim, t.panel) >= 4.5)
+            assertTrue("${t.id} pressed key text", contrast(t.keyLitText, t.keyLit) >= 4.5)
             assertTrue("${t.id} key stands out", contrast(t.key, t.background) >= 1.1)
         }
     }

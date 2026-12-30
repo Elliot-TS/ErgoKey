@@ -255,12 +255,13 @@ class KeyboardView(
             val cx = toPxX(k.x, k.y)
             val cy = toPxY(k.x, k.y)
             val lit = (!secure && i in pressed) || (!secure && shifted && k.label == "\u21E7")
+            textPaint.color = if (lit) theme.keyLitText else theme.keyText
             val shaded = radius * 0.97f
             canvas.drawCircle(cx, cy + radius * 0.07f, shaded, shadowPaint)
             canvas.drawCircle(cx, cy, shaded * (if (lit) 1.03f else 1f), if (lit) pressedPaint else keyPaint)
             canvas.drawCircle(cx, cy, shaded * (if (lit) 1.03f else 1f), rimPaint)
             if (!secure && shifted && k.label == "\u21E7") {
-                accentPaint.color = if (lit) theme.keyText else theme.accent
+                accentPaint.color = if (lit) theme.keyLitText else theme.accent
                 canvas.drawCircle(cx, cy, shaded * 0.86f, accentPaint)
             }
             if (showHints) drawHints(canvas, k, cx, cy, radius, lit)
@@ -927,7 +928,7 @@ class KeyboardView(
             var text = Hints.shorten(d.label)
             if (shifted && text.codePointCount(0, text.length) == 1) text = text.uppercase()
             if (text.isBlank() || text == "\u00B7") continue // actions without a glyph (cursor moves) show nothing
-            hintPaint.color = if (lit) theme.keyText else if (text.codePointAt(0).let { Character.isLetter(it) }) theme.hintLetter else theme.hintSymbol
+            hintPaint.color = if (lit) theme.keyLitText else if (text.codePointAt(0).let { Character.isLetter(it) }) theme.hintLetter else theme.hintSymbol
             hintPaint.textSize = size
             val wide = hintPaint.measureText(text)
             val cap = radius * (if (Math.abs(ux) > 0.7f) 0.55f else 0.75f) // sideways darts have less room
