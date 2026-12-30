@@ -42,7 +42,7 @@ Order follows the **tracer bullet** idea: get a thin, real slice through every l
 - M4-4 Latency profile on a real phone; pruning and threading as needed
 - M4-5 Candidate chips, auto-space, backspace-deletes-word, hold for alternatives *(done except the hold-for-alternatives pie: the chips already offer the alternatives)*
 - M4-7 Auto-capitalisation (sentence start, after `. ! ?` and in fields that ask for it) *(done; uses the editor's own caps mode, so the keyboard reads no text)*
-- M4-8 Security tests: swipe and suggestions off in secure fields, nothing stored, no text in logs
+- M4-8 Security tests: swipe and suggestions off in secure fields, nothing stored, no text in logs *(done: `FieldKindTest` covers every password kind, no-learning, no-suggestions, email, URL, number, phone and unknown fields; CI fails on any logging call except the two load-failure messages; nothing is stored because no code writes text)*
 - M4-6 Record a real QWERTY session and evaluate (decision gate: lock constants)
 
 ## M5. Dart keys polish

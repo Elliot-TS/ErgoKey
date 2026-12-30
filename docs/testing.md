@@ -34,3 +34,5 @@ Until a real recording is approved, decoder accuracy is checked on synthetic swi
 ## Continuous integration
 
 A CI job (GitHub Actions) runs core tests and lint on every pull request, then the Android build once M1 lands. `main` must stay green.
+
+Android unit tests (`./gradlew :app:testDebugUnitTest`) cover the field rules in `FieldKindTest`: swipe and suggestions are off in every password kind, in no-learning and no-suggestions fields and in unknown fields, and auto-spacing words are off in email, URL, number and phone fields. CI also fails on any logging call apart from the two load-failure messages.

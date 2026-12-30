@@ -72,6 +72,10 @@ val copyLayouts = tasks.register<Copy>("copyLayouts") {
 android {
     namespace = "dev.ergokey"
     compileSdk = 35
+    // EditorInfo is a plain data holder but its constructor is stubbed in android.jar; this lets the
+    // field tests build one. It also makes other unmocked Android calls return 0 or null, so tests of
+    // views or services need Robolectric or an instrumented test instead.
+    testOptions { unitTests.isReturnDefaultValues = true }
 
     defaultConfig {
         applicationId = "dev.ergokey"
@@ -96,6 +100,7 @@ android {
 
 dependencies {
     implementation("net.java.dev.jna:jna:5.17.0@aar")
+    testImplementation("junit:junit:4.13.2")
 }
 
 tasks.named("preBuild") { dependsOn(buildCore, copyLayouts) }
