@@ -33,4 +33,17 @@ object Prefs {
     fun setScreenWidthMm(context: Context, mm: Float) {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putFloat(SCREEN_WIDTH_MM, mm).apply()
     }
+
+    private const val LAYOUT = "layout_file"
+    /** The layouts the keyboard can switch between. Only these names are ever opened. */
+    val LAYOUTS = listOf("QWERTY.json", "12-key.json")
+
+    fun layoutFile(context: Context): String {
+        val saved = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(LAYOUT, null)
+        return if (saved in LAYOUTS) saved!! else LAYOUTS[0]
+    }
+
+    fun setLayoutFile(context: Context, name: String) {
+        if (name in LAYOUTS) context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(LAYOUT, name).apply()
+    }
 }
