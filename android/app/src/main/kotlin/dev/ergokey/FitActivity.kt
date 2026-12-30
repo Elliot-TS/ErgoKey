@@ -45,15 +45,17 @@ class FitActivity : Activity() {
         }).also {
             it.fitMode = true
             it.leftHanded = left
+            it.theme = Prefs.theme(this)
+            it.hintSize = Prefs.hintSize(this)
             it.showHints = Prefs.hints(this)
             it.fit = Prefs.fit(this, left, layoutFile)
             it.onFitChanged = { _ -> refresh() }
         }
         val pad = (12 * resources.displayMetrics.density).toInt()
-        readout = TextView(this).apply { textSize = 14f; setTextColor(0xFFE8EAED.toInt()) }
+        readout = TextView(this).apply { textSize = 14f; setTextColor(Prefs.theme(this@FitActivity).text) }
         val hint = TextView(this).apply {
             text = "One finger moves the keyboard. Two fingers resize and turn it."
-            textSize = 12f; setTextColor(0xFFB0B6BF.toInt())
+            textSize = 12f; setTextColor(Prefs.theme(this@FitActivity).textDim)
         }
         val pivot = Button(this).apply {
             text = "Turn about: corner"
@@ -76,12 +78,12 @@ class FitActivity : Activity() {
             setPadding(pad, pad * 3, pad, 0)
             addView(TextView(this@FitActivity).apply {
                 text = if (this@FitActivity.left) "Adjust fit (left hand)" else "Adjust fit (right hand)"
-                textSize = 18f; setTextColor(0xFFFFFFFF.toInt())
+                textSize = 18f; setTextColor(Prefs.theme(this@FitActivity).text)
             })
             addView(hint); addView(readout); addView(buttons)
         }
         val root = FrameLayout(this).apply {
-            setBackgroundColor(0xFF1B1E23.toInt())
+            setBackgroundColor(Prefs.theme(this@FitActivity).background)
             addView(keyboard, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
             addView(top, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP))
         }

@@ -205,10 +205,13 @@ class MainActivity : Activity() {
         update(Prefs.screenWidthMm(this))
         box.addTextChangedListener(object : android.text.TextWatcher {
             override fun afterTextChanged(s: android.text.Editable?) {
-                val mm = s?.toString()?.replace(',', '.')?.toFloatOrNull() ?: return
-                if (mm in Prefs.MIN_WIDTH_MM..Prefs.MAX_WIDTH_MM) {
+                val mm = s?.toString()?.replace(',', '.')?.toFloatOrNull()
+                if (mm != null && mm in Prefs.MIN_WIDTH_MM..Prefs.MAX_WIDTH_MM) {
+                    box.error = null
                     Prefs.setScreenWidthMm(this@MainActivity, mm)
                     update(mm)
+                } else {
+                    box.error = "Between ${Prefs.MIN_WIDTH_MM.toInt()} and ${Prefs.MAX_WIDTH_MM.toInt()} mm"
                 }
             }
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit

@@ -30,6 +30,7 @@ class LayoutPickerActivity : Activity() {
     private lateinit var theme: Theme
     private lateinit var list: LinearLayout
     private var query = ""
+    private val rows = ArrayList<Pair<String, View>>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -55,7 +56,7 @@ class LayoutPickerActivity : Activity() {
                 backgroundTintList = android.content.res.ColorStateList.valueOf(theme.accent)
                 isSaveEnabled = false
                 addTextChangedListener(object : TextWatcher {
-                    override fun afterTextChanged(s: Editable?) { query = s?.toString().orEmpty().trim().lowercase(java.util.Locale.ROOT); fill() }
+                    override fun afterTextChanged(s: Editable?) { query = s?.toString().orEmpty().trim().lowercase(java.util.Locale.ROOT); applyQuery() }
                     override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
                     override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
                 })
@@ -70,25 +71,33 @@ class LayoutPickerActivity : Activity() {
         fill()
     }
 
+    /** Searching only hides rows; engines and previews are built once per list change, not per keystroke. */
+    private fun applyQuery() {
+        for ((file, v) in rows) {
+            v.visibility = if (query.isEmpty() || LayoutStore.title(this, file).lowercase(java.util.Locale.ROOT).contains(query)) View.VISIBLE else View.GONE
+        }
+    }
+
     private fun fill() {
         list.removeAllViews()
+        rows.clear()
         val current = Prefs.layoutFile(this)
-        val all = LayoutStore.all(this).filter { query.isEmpty() || LayoutStore.title(this, it).lowercase(java.util.Locale.ROOT).contains(query) }
+        val all = LayoutStore.all(this)
         val presets = all.filter { LayoutStore.isBundled(it) }
         val imported = all.filter { !LayoutStore.isBundled(it) }
         if (presets.isNotEmpty()) {
             list.addView(ui.section("Presets"), ui.lp(top = 4))
-            presets.forEach { list.addView(row(it, it == current), ui.lp(bottom = 8)) }
+            presets.forEach { f -> val v = row(f, f == current); rows.add(f to v); list.addView(v, ui.lp(bottom = 8)) }
         }
         list.addView(ui.section("Imported"), ui.lp(top = 12))
         if (imported.isEmpty()) {
             list.addView(
-                ui.text(if (query.isEmpty()) "Nothing imported yet. Import a layout file to add one (up to ${LayoutStore.MAX_CUSTOM})." else "No match.", 13f, theme.textDim),
+                ui.text("Nothing imported yet. Import a layout file to add one (up to ${LayoutStore.MAX_CUSTOM}).", 13f, theme.textDim),
                 ui.lp(top = 2, side = 8),
             )
         }
-        imported.forEach { list.addView(row(it, it == current), ui.lp(bottom = 8)) }
-        if (all.isEmpty() && query.isNotEmpty()) list.removeViewAt(0)
+        imported.forEach { f -> val v = row(f, f == current); rows.add(f to v); list.addView(v, ui.lp(bottom = 8)) }
+        applyQuery()
     }
 
     private fun row(file: String, selected: Boolean): View {
@@ -102,7 +111,7 @@ class LayoutPickerActivity : Activity() {
                 setStroke(ui.dp(2), if (selected) theme.accent else android.graphics.Color.TRANSPARENT)
             }
             setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10))
-            setOnClickListener { Prefs.setLayoutFile(this@LayoutPickerActivity, file); finish() }
+            if (engine != null) setOnClickListener { Prefs.setLayoutFile(this@LayoutPickerActivity, file); finish() } // a broken file cannot be chosen
         }
         card.addView(ShapePreview(this, engine, theme), LinearLayout.LayoutParams(ui.dp(64), ui.dp(64)).apply { marginEnd = ui.dp(12) })
         val detail = try {
@@ -189,13 +198,17 @@ class LayoutPickerActivity : Activity() {
             .setTitle("Delete ${LayoutStore.title(this, file)}?")
             .setMessage("Its saved fit goes with it.")
             .setPositiveButton("Delete") { _, _ ->
-                LayoutStore.delete(this, file)
                 Prefs.resetFit(this, file)
                 if (Prefs.layoutFile(this) == file) Prefs.setLayoutFile(this, LayoutStore.BUNDLED[0])
+                LayoutStore.delete(this, file)
                 fill()
             }
             .setNegativeButton("Cancel", null)
-            .show()
+            .create().also {
+                it.show()
+                it.window?.decorView?.filterTouchesWhenObscured = true
+                it.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus()
+            }
     }
 
     private fun info(title: String, message: String) {
