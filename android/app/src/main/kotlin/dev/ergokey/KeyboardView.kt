@@ -258,8 +258,11 @@ class KeyboardView(
             canvas.drawCircle(cx, cy + radius * 0.07f, shaded, shadowPaint)
             canvas.drawCircle(cx, cy, shaded * (if (lit) 1.03f else 1f), if (lit) pressedPaint else keyPaint)
             canvas.drawCircle(cx, cy, shaded * (if (lit) 1.03f else 1f), rimPaint)
-            if (!secure && shifted && k.label == "\u21E7") canvas.drawCircle(cx, cy, shaded * 0.86f, accentPaint)
-            if (showHints) drawHints(canvas, k, cx, cy, radius)
+            if (!secure && shifted && k.label == "\u21E7") {
+                accentPaint.color = if (lit) theme.keyText else theme.accent
+                canvas.drawCircle(cx, cy, shaded * 0.86f, accentPaint)
+            }
+            if (showHints) drawHints(canvas, k, cx, cy, radius, lit)
             val label = if (shifted && k.label.length == 1) k.label.uppercase() else k.label
             // A caption wider than the key (an imported layout's word) shrinks to fit.
             val full = textPaint.textSize
@@ -470,8 +473,16 @@ class KeyboardView(
             val len = Math.hypot(rx.toDouble(), ry.toDouble()).toFloat()
             if (len < 1f) { rx = 0f; ry = -1f } else { rx /= len; ry /= len }
             val reach = d * 1.45f
-            val cx = (kx + rx * reach).coerceIn(w / 2, maxOf(w / 2, width - w / 2))
-            val cy = (ky + ry * reach).coerceAtLeast(d * 0.55f)
+            var bx = kx + rx * reach
+            var by = ky + ry * reach
+            if (by - d * 0.55f < bandPx()) {
+                // Past the key would cover the suggestion chips and the layout button: put it beside the key,
+                // on the side away from the anchor corner, just below the band.
+                bx = kx + (if (leftHanded) 1f else -1f) * (d * 1.5f)
+                by = maxOf(ky, bandPx() + d * 0.6f)
+            }
+            val cx = bx.coerceIn(w / 2, maxOf(w / 2, width - w / 2))
+            val cy = by.coerceAtLeast(bandPx() + d * 0.55f)
             val r = RectF(cx - w / 2, cy - d * 0.55f, cx + w / 2, cy + d * 0.55f)
             canvas.drawRoundRect(r, d / 4, d / 4, bubblePaint)
             canvas.drawText(text, cx, cy + bubbleText.textSize / 3, bubbleText)
@@ -539,7 +550,7 @@ class KeyboardView(
      * captions, not what is being typed, so they are drawn in password fields too (the preview
      * bubble and the trail, which do reveal input, are not).
      */
-    private fun drawHints(canvas: Canvas, k: KeyView, cx: Float, cy: Float, radius: Float) {
+    private fun drawHints(canvas: Canvas, k: KeyView, cx: Float, cy: Float, radius: Float, lit: Boolean) {
         if (k.darts.isEmpty()) return
         val size = radius * 0.5f
         for (d in k.darts) {
@@ -549,7 +560,7 @@ class KeyboardView(
             var text = Hints.shorten(d.label)
             if (shifted && text.codePointCount(0, text.length) == 1) text = text.uppercase()
             if (text.isBlank() || text == "\u00B7") continue // actions without a glyph (cursor moves) show nothing
-            hintPaint.color = if (text.codePointAt(0).let { Character.isLetter(it) }) theme.hintLetter else theme.hintSymbol
+            hintPaint.color = if (lit) theme.keyText else if (text.codePointAt(0).let { Character.isLetter(it) }) theme.hintLetter else theme.hintSymbol
             hintPaint.textSize = size
             val wide = hintPaint.measureText(text)
             val cap = radius * (if (Math.abs(ux) > 0.7f) 0.55f else 0.75f) // sideways darts have less room
