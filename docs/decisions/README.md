@@ -11,5 +11,6 @@ Short notes capturing a decision, why, and what would make us reconsider. They e
 | [0005](0005-no-network-privacy.md) | No network access and no text logging |
 | [0006](0006-layout-units-are-real-millimetres.md) | Layout units are real millimetres; bundled layouts scaled by 0.83 |
 | [0007](0007-imports-are-sanitised-and-recordings-stay-local.md) | Imports are sanitised; recordings stay out of git |
+| [0008](0008-the-app-never-records-swipes.md) | The app never records swipes |
 
 Template: Context · Decision · Consequences · Revisit when.

@@ -9,7 +9,7 @@ A security audit (`docs/research/security-audit-2026-12.md`) found that a layout
 - Validation stops after a fixed number of errors, and its cost is bounded by the key count limit.
 - Every text a layout can enter is listed in the import report so the user sees what the keys type.
 - **Recordings of real typing never enter git.** `testdata/` ignores everything but its README. Fixtures for tests are synthetic, or explicitly approved by the owner one by one.
-- Password fields turn off key highlights, swipe, suggestions and recording; fields that ask for no personalised learning turn off suggestions and recording.
+- Password fields turn off key highlights, swipe and suggestions; fields that ask for no personalised learning turn off suggestions. (The app has no recording at all: decision 0008.)
 - Security is a standing part of testing: every feature gets tests for hostile input and for what it might leak, not only for the happy path.
 
 ## Consequences

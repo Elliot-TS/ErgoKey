@@ -39,11 +39,11 @@ Order follows the **tracer bullet** idea: get a thin, real slice through every l
 - M4-1 Lexicon (40k words with frequency; licence notices) *(done; no trie: a linear scan with start and end distance tests, still to be timed on a phone in M4-4)*
 - M4-2 Gesture classifier (tap, dart, word stroke) with sensitivity mapping *(done; the stroke-time setting is not exposed yet)*
 - M4-3 Direction match decoder in Rust, validated against the research numbers on recorded data *(done on synthetic swipes: QWERTY 97% top-1 tidy, 93% sloppy; 12-key 92%; real recordings still to come)*
-- M4-4 Latency profile on a real phone; pruning and threading as needed
+- M4-4 Latency profile on a real phone; pruning and threading as needed *(done: the owner tried it on the phone and found latency fine; about 12 ms per swipe measured in an optimised desktop build)*
 - M4-5 Candidate chips, space before a swiped word (never after, so punctuation can follow the word: the one character before the cursor is read to decide), backspace-deletes-word (the word and its space), hold for alternatives *(done except the hold-for-alternatives pie: the chips already offer the alternatives)*
 - M4-7 Auto-capitalisation (sentence start, after `. ! ?` and in fields that ask for it) *(done; uses the editor's own caps mode, so the keyboard reads no text)*
 - M4-8 Security tests: swipe and suggestions off in secure fields, nothing stored, no text in logs *(done: `FieldKindTest` covers every password kind, no-learning, no-suggestions, email, URL, number, phone and unknown fields; CI fails on any logging call except the two load-failure messages; nothing is stored because no code writes text)*
-- M4-6 Record a real QWERTY session and evaluate (decision gate: lock constants)
+- M4-6 Evaluate on a real QWERTY session recorded in the swipe artifact and exported by the owner (the app itself never records, decision 0008); decision gate: lock constants
 
 ## M5. Dart keys polish
 - M5-1 Dart preview bubble and trail drawing *(done, and each key shows its darts as in images/twelve-key-dark.svg: plain characters inside the key toward each direction, letters bright and symbols blue, no arrows; switch off in settings; a bubble above the finger shows what the dart will type, a trail follows a word swipe; neither is drawn in password fields; both can be switched off. The bubble shows the result, not a direction, so mirroring needs nothing extra)*
