@@ -59,7 +59,7 @@ object PersonalDictionary {
     }
 
     /** Changes when the file changes, so the keyboard can pick up edits made in the app. */
-    fun stamp(context: Context): Long = file(context).let { if (it.exists()) it.lastModified() xor it.length() else 0L }
+    fun stamp(context: Context): Long = file(context).let { if (it.exists()) it.lastModified() * 31 + it.length() else 0L }
 
     /** Hands the words to the decoder's word list. */
     @Synchronized

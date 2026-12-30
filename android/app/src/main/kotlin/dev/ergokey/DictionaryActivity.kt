@@ -52,7 +52,7 @@ class DictionaryActivity : Activity() {
             isSingleLine = true
         }
         add.addView(input, ui.lp())
-        message = ui.text("", 12f, theme.textDim)
+        message = ui.text("", 12f, theme.textDim).apply { accessibilityLiveRegion = android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE }
         add.addView(message, ui.lp(top = 4))
         add.addView(ui.button("Add word", true) { addTyped() }, ui.lp(top = 8))
         col.addView(add, ui.lp(bottom = 12))
@@ -71,11 +71,13 @@ class DictionaryActivity : Activity() {
     }
 
     private fun addTyped() {
-        val w = input.text.toString().trim().lowercase(java.util.Locale.ROOT)
+        val w = input.text.toString().trim().lowercase(java.util.Locale.ROOT).replace('\u2019', '\'')
+        val existing = PersonalDictionary.words(this)
         when {
             w.isEmpty() -> return
             !checker.canKeep(w) -> message.text = "Use 2 to 32 lowercase letters, with at most one apostrophe inside."
-            PersonalDictionary.words(this).size >= PersonalDictionary.MAX_WORDS && w !in PersonalDictionary.words(this) ->
+            w in existing -> message.text = "\u201C$w\u201D is already in the list."
+            existing.size >= PersonalDictionary.MAX_WORDS ->
                 message.text = "The list is full (${PersonalDictionary.MAX_WORDS} words). Remove one first."
             PersonalDictionary.add(this, checker, w) -> { message.text = "Added “$w”."; input.setText("") }
             else -> message.text = "That word could not be saved."
@@ -87,10 +89,18 @@ class DictionaryActivity : Activity() {
         if (!confirmClear) {
             confirmClear = true
             clearButton.text = "Tap again to clear every word"
+            clearButton.announceForAccessibility("Tap again to clear every word")
             return
         }
         PersonalDictionary.clear(this, null)
+        message.text = "The list is empty."
         refresh()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        confirmClear = false
+        clearButton.text = "Clear the whole list"
     }
 
     private fun refresh() {
@@ -99,7 +109,7 @@ class DictionaryActivity : Activity() {
         val words = PersonalDictionary.words(this)
         count.text = "${words.size} of ${PersonalDictionary.MAX_WORDS} words".uppercase(java.util.Locale.ROOT)
         clearButton.isEnabled = words.isNotEmpty()
-        clearButton.alpha = if (words.isEmpty()) 0.4f else 1f
+        clearButton.alpha = if (words.isEmpty()) 0.55f else 1f
         list.removeAllViews()
         if (words.isEmpty()) {
             list.addView(ui.text("No words yet. Swipe a word, delete it and type the word you meant: the keyboard offers to keep it. Or add one above.", 13f, Prefs.theme(this).textDim))
@@ -109,7 +119,7 @@ class DictionaryActivity : Activity() {
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             row.addView(ui.text(w, 16f), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             row.addView(
-                ui.button("Remove") { PersonalDictionary.remove(this, null, w); refresh() }.apply { contentDescription = "Remove $w" },
+                ui.button("Remove") { PersonalDictionary.remove(this, null, w); message.text = "Removed \u201C$w\u201D."; refresh() }.apply { contentDescription = "Remove $w" },
                 LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT),
             )
             list.addView(row, ui.lp(top = 2, bottom = 2))
