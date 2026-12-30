@@ -12,3 +12,8 @@ android/local.properties
 .vscode/
 *.swp
 .DS_Store
+*.p12
+*.pk8
+keystore.properties
+**/.idea/
+*.iml
