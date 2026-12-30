@@ -22,3 +22,9 @@ Builds; tests pass; docs and decision records updated if behaviour, a file forma
 | `docs/` | spec, architecture, decisions, roadmap, research |
 | `layouts/` | bundled and example layouts (`*-arcs.json` are designer exports, not read by the keyboard) |
 | `core/`, `android/` | code (from milestone M0) |
+
+## Building and running
+
+- **Core:** `cd core && cargo test` (also `cargo fmt --all` and `cargo clippy --all-targets -- -D warnings`).
+- **Android:** needs `rustup` with the `aarch64-linux-android` and `x86_64-linux-android` targets, `cargo-ndk`, the Android NDK under `~/Android/Sdk/ndk`, and a device or emulator on `adb`. Gradle builds the Rust library and generates the Kotlin bindings itself (`android/app/build.gradle.kts`).
+- `android/tools/run-emulator.sh` builds, installs, selects ErgoKey as the keyboard and opens the test app. Reinstalling resets the selected keyboard, which is why the script sets it again.
