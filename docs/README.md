@@ -7,6 +7,7 @@
 | [architecture.md](architecture.md) | Rust core, Android shell, coordinates, fit transform, decoder |
 | [data-formats.md](data-formats.md) | Layout, settings and recording files |
 | [testing.md](testing.md) | Test levels and decoder evaluation rules |
+| [security.md](security.md) | Privacy promises and how they are enforced |
 | [roadmap.md](roadmap.md) | Milestones M0–M7 and task backlog |
 | [decisions/](decisions/) | Short decision records |
 | [research/](research/) | Findings from the two artifacts: arc-grid layout design and swipe typing |

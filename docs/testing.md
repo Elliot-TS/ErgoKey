@@ -11,6 +11,9 @@ What automation can judge, it judges. What it cannot (thumb feel, comfort) is tr
 | Android instrumented | the service starts, commits text through `InputConnection`, settings persist | `android/` |
 | Manual device | each milestone checklist in the [roadmap](roadmap.md) | Android phone |
 
+## Security and privacy in every test plan
+Every feature's tests include the hostile case: untrusted input (layout files, recordings, field types, huge or malformed values) and leaks (screen, logs, files, backups, clipboard). See [security.md](security.md).
+
 ## Decoder evaluation rules
 
 Lessons carried over from the swipe research:

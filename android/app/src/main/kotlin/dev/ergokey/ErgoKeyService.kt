@@ -13,6 +13,7 @@ import java.text.Normalizer
 /** The system keyboard. Decisions about touches live in the Rust core; this commits text. */
 class ErgoKeyService : InputMethodService() {
     private var shift = false
+    private var field = FieldKind.SAFE
     private var view: KeyboardView? = null
 
     private fun loadEngine(name: String): Engine? = try {
@@ -24,16 +25,27 @@ class ErgoKeyService : InputMethodService() {
 
     override fun onCreateInputView(): View {
         val engine = loadEngine("QWERTY.json") ?: error("bundled layout QWERTY.json is unusable")
-        return KeyboardView(this, engine, Prefs.screenWidthMm(this), ::onOutput).also { view = it }
+        return KeyboardView(this, engine, Prefs.screenWidthMm(this), ::onOutput).also {
+            it.secure = field.secure // the view is rebuilt on rotation, folding, theme change
+            view = it
+        }
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         view?.setScreenWidthMm(Prefs.screenWidthMm(this))
+        field = FieldKind.of(info)
+        view?.secure = field.secure
         if (!restarting) {
             shift = false
             view?.resetLayer()
         }
+    }
+
+    override fun onFinishInput() {
+        super.onFinishInput()
+        field = FieldKind.SAFE // until the next field says otherwise
+        view?.secure = true
     }
 
     private fun onOutput(out: Output) {
@@ -72,12 +84,9 @@ class ErgoKeyService : InputMethodService() {
     }
 
     private fun backspace() {
-        val ic = currentInputConnection ?: return
-        if (!ic.getSelectedText(0).isNullOrEmpty()) {
-            ic.commitText("", 1)
-        } else {
-            ic.deleteSurroundingText(1, 0)
-        }
+        // A real delete key press: the editor deletes the selection, or one whole character
+        // (emoji included). The keyboard never reads the selected text.
+        sendDownUp(KeyEvent.KEYCODE_DEL)
     }
 
     /** Combine the mark with a preceding letter if they form one character, else insert the mark's text. */

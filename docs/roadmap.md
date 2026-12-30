@@ -4,6 +4,8 @@ Kanban-style: one milestone in progress at a time, each ending in something the 
 
 Order follows the **tracer bullet** idea: get a thin, real slice through every layer first ([principles](principles.md)).
 
+**Order: M0, M1, M2, M4, M5, M3, M6, M7.** Adjust to Fit (M3) comes after Dart polish (M5); IDs stay as they are so commits and issues keep their meaning. Security work ([security.md](security.md), decision 0007) is part of M2 and M4, not a later phase.
+
 ## M0. Foundations
 *Done when: the repo builds and tests run empty on CI.*
 - M0-1 Docs: principles, spec, architecture, decisions *(this branch)*
@@ -24,16 +26,13 @@ Order follows the **tracer bullet** idea: get a thin, real slice through every l
 - M2-1 Settings model, defaults, persistence (core + Android)
 - M2-2 Settings screen: preview box, layout card, appearance
 - M2-3 Layout list: presets, select, rename, duplicate, delete, export
-- M2-4 Layout import with validation report (errors and warnings)
+- M2-4 Layout import: hard limits (file size, key and layer counts, coordinates, at most 8 characters per key, newline only as a whole output), bounded validation, hostile-file tests, report that lists every text a layout enters. Unsafe files are refused, not just flagged
 - M2-5 Hand mirror (left/right)
 - M2-6 Haptics and dart hints toggles
-
-## M3. Adjust fit
-*Done when: scale, position and rotation can be set by hand and are respected by typing.*
-- M3-1 Core `Transform` with round-trip and property tests
-- M3-2 Shared renderer used by keyboard and fit screen
-- M3-3 Fit screen: drag, pinch, rotate; pivot toggle (corner/centre); clamping; reset
-- M3-4 Per-hand fit storage
+- M2-7 Field awareness: password and no-learning fields *(done)*
+- M2-8 Security CI: manifest permission allowlist, pinned actions, `--locked`, `cargo audit` *(done; merged-APK check later)*
+- M2-9 Release build hygiene: `-PrustRelease`, path remapping, no cloud backup or device transfer *(done)*
+- M2-10 Switch layout (QWERTY / 12-key) from the settings screen and from the keyboard's globe key
 
 ## M4. Swipe typing
 *Done when: word swipes on QWERTY and 12-key reach the recorded accuracy targets on the phone.*
@@ -42,13 +41,22 @@ Order follows the **tracer bullet** idea: get a thin, real slice through every l
 - M4-3 Direction match decoder in Rust, validated against the research numbers on recorded data
 - M4-4 Latency profile on a real phone; pruning and threading as needed
 - M4-5 Candidate chips, auto-space, backspace-deletes-word, hold for alternatives
+- M4-7 Auto-capitalisation (sentence start, after `. ! ?` and in fields that ask for it)
+- M4-8 Security tests: swipe and suggestions off in secure fields, nothing stored, no text in logs
 - M4-6 Record a real QWERTY session and evaluate (decision gate: lock constants)
 
 ## M5. Dart keys polish
 - M5-1 Dart preview bubble and trail drawing
 - M5-2 Accent and action labels (shift, cursor moves)
-- M5-3 Field awareness (password, number, URL)
+- M5-3 Field polish (number and URL fields; password handling moved to M2-7)
 - M5-4 Layers: switch layer on a `layer` action; numeric layer in `QWERTY.json`
+
+## M3. Adjust fit
+*Done when: scale, position and rotation can be set by hand and are respected by typing.*
+- M3-1 Core `Transform` with round-trip and property tests
+- M3-2 Shared renderer used by keyboard and fit screen
+- M3-3 Fit screen: drag, pinch, rotate; pivot toggle (corner/centre); clamping; reset
+- M3-4 Per-hand fit storage
 
 ## M6. Onboarding and tutorial
 - M6-1 Enable and select steps with detection and resume
@@ -56,7 +64,7 @@ Order follows the **tracer bullet** idea: get a thin, real slice through every l
 - M6-3 Tutorial and practice area generated from the active layout
 
 ## M7. Beta
-- M7-1 Release build, signing, versioning
+- M7-1 Release build, signing, versioning, Gradle dependency verification
 - M7-2 Crash-free soak test on the owner's phone for a week
 - M7-3 Decide next scope (see below)
 

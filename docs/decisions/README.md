@@ -10,5 +10,6 @@ Short notes capturing a decision, why, and what would make us reconsider. They e
 | [0004](0004-v1-imports-layouts.md) | v1 imports layouts; no in-app editor |
 | [0005](0005-no-network-privacy.md) | No network access and no text logging |
 | [0006](0006-layout-units-are-real-millimetres.md) | Layout units are real millimetres; bundled layouts scaled by 0.83 |
+| [0007](0007-imports-are-sanitised-and-recordings-stay-local.md) | Imports are sanitised; recordings stay out of git |
 
 Template: Context · Decision · Consequences · Revisit when.
