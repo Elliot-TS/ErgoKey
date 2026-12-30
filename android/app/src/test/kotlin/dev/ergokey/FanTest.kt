@@ -58,6 +58,7 @@ class FanTest {
 
     @Test fun theSecondRingPicksAChildOutAlonePicksTheItem() {
         val f = fan(3, base = 90.0, kids = 2)
+        assertEquals(f.itemX(0), f.itemCentre(0).first, 0f)
         f.update(500f, 500f - 140f) // ring one, middle item
         assertEquals("w1", f.chosen()?.label)
         f.update(500f, 500f - 330f) // far out, same direction: children centred on the item, two kids split it
@@ -78,10 +79,7 @@ class FanTest {
         // A fan facing straight down from the bottom edge must turn until it is inside a 1000x1000 view.
         val out = { x: Float, y: Float -> maxOf(0f, -x) + maxOf(0f, x - 1000f) + maxOf(0f, -y) + maxOf(0f, y - 1000f) }
         val f = Fan.facing(-90.0, { b -> Fan(listOf(FanItem("a"), FanItem("b"), FanItem("c")), 500f, 900f, 10f, b) }, out)
-        for (i in f.items.indices) {
-            val (x, y) = f.itemCentre(i)
-            assertEquals(0f, out(x, y), 0.001f)
-        }
+        for (i in f.items.indices) assertEquals(0f, out(f.itemX(i), f.itemY(i)), 0.001f)
     }
 
     @Test fun whenNothingFitsTheLeastOverflowWins() {

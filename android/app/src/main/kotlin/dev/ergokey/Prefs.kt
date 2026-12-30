@@ -65,7 +65,7 @@ object Prefs {
     fun fanSuggestions(context: Context) = prefs(context).getBoolean("fan_suggestions", true)
     fun setFanSuggestions(context: Context, v: Boolean) = prefs(context).edit().putBoolean("fan_suggestions", v).apply()
 
-    const val MIN_HOLD_MS = 250
+    const val MIN_HOLD_MS = 300
     const val MAX_HOLD_MS = 800
     /** How long a pause or hold lasts before a fan opens. */
     fun holdMs(context: Context) = prefs(context).getInt("hold_ms", 380).coerceIn(MIN_HOLD_MS, MAX_HOLD_MS)

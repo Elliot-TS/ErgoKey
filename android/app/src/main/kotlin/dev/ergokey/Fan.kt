@@ -89,6 +89,31 @@ class Fan(
     var child = -1
         private set
 
+    // Positions are worked out once, so drawing a frame allocates nothing.
+    private val ix = FloatArray(items.size)
+    private val iy = FloatArray(items.size)
+    private val kx: Array<FloatArray>
+    private val ky: Array<FloatArray>
+
+    init {
+        for (i in items.indices) {
+            val r = ringR + if (items.size > 2 && i % 2 == 1) stagger else 0f
+            ix[i] = px(centres[i], r); iy[i] = py(centres[i], r)
+        }
+        kx = Array(items.size) { p -> FloatArray(items[p].children.size) }
+        ky = Array(items.size) { p -> FloatArray(items[p].children.size) }
+        for (p in items.indices) {
+            val cc = childCentres(p)
+            for (j in cc.indices) {
+                val r = childR + if (cc.size > 2 && j % 2 == 1) stagger else 0f
+                kx[p][j] = px(cc[j], r); ky[p][j] = py(cc[j], r)
+            }
+        }
+    }
+
+    private fun px(angle: Double, r: Float) = cx + (r * Math.cos(Math.toRadians(angle))).toFloat()
+    private fun py(angle: Double, r: Float) = cy - (r * Math.sin(Math.toRadians(angle))).toFloat()
+
     private fun childCentres(p: Int): DoubleArray {
         val m = items[p].children.size
         return FanGeometry.spread(m, centres[p], FanGeometry.spanFor(m, 34.0, 120.0))
@@ -124,23 +149,17 @@ class Fan(
     }
 
     /** Where item [i] is drawn, in pixels. Neighbours alternate between two radii so wide labels do not collide. */
-    fun itemCentre(i: Int): Pair<Float, Float> {
-        val r = ringR + if (items.size > 2 && i % 2 == 1) stagger else 0f
-        return at(centres[i], r)
-    }
-
-    fun childCentre(p: Int, j: Int): Pair<Float, Float> = at(childCentres(p)[j], childR + if (items[p].children.size > 2 && j % 2 == 1) stagger else 0f)
-
-    private fun at(angle: Double, r: Float): Pair<Float, Float> {
-        val a = Math.toRadians(angle)
-        return Pair(cx + (r * Math.cos(a)).toFloat(), cy - (r * Math.sin(a)).toFloat())
-    }
+    fun itemX(i: Int) = ix[i]
+    fun itemY(i: Int) = iy[i]
+    fun childX(p: Int, j: Int) = kx[p][j]
+    fun childY(p: Int, j: Int) = ky[p][j]
+    fun itemCentre(i: Int): Pair<Float, Float> = Pair(ix[i], iy[i])
 
     companion object {
         /**
          * Choose the facing so the whole fan stays inside the view: start away from the thumb's corner and turn
          * in steps. [overflow] says how far (in pixels, 0 when inside) a label centre lies outside the view; the
-         * first facing with no overflow wins, otherwise the one with the least total.
+         * first facing with no overflow wins, otherwise the one with the least total (second-ring items count half).
          */
         fun facing(awayFromAnchor: Double, build: (Double) -> Fan, overflow: (Float, Float) -> Float): Fan {
             var best: Fan? = null
@@ -149,8 +168,9 @@ class Fan(
                 val f = build(FanGeometry.norm(awayFromAnchor + off))
                 var cost = 0f
                 for (i in f.items.indices) {
-                    val (x, y) = f.itemCentre(i)
-                    cost += overflow(x, y)
+                    cost += overflow(f.itemX(i), f.itemY(i))
+                    // The second ring matters too, though a little less: it only opens on demand.
+                    for (j in f.items[i].children.indices) cost += 0.5f * overflow(f.childX(i, j), f.childY(i, j))
                 }
                 if (cost == 0f) return f
                 if (cost < bestCost) { bestCost = cost; best = f }

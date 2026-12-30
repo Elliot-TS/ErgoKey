@@ -65,8 +65,7 @@ class KeyboardView(
             if (field == value) return
             field = value
             recompute()
-            presses.clear()
-            closeFan()
+            abortInteraction()
             invalidate()
         }
     /** The user's fit for the current hand; the setter brings it inside its limits. */
@@ -137,6 +136,7 @@ class KeyboardView(
 
     /** Swiping words is allowed (off in password and no-learning fields). */
     var strokesEnabled = false
+        set(value) { if (field && !value) abortInteraction(); field = value }
     private val maxSamples = 4000
     private companion object { const val MAX_HEIGHT_MM = 150.0 }
 
@@ -153,7 +153,7 @@ class KeyboardView(
     private val keyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     /** Password field: keys do not light up, so a screen recording shows nothing about what is typed. */
     var secure = false
-        set(value) { field = value; invalidate() }
+        set(value) { if (!field && value) abortInteraction(); field = value; invalidate() }
 
     private val pressedPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -182,7 +182,7 @@ class KeyboardView(
 
     /** Return to the base layer, e.g. when a new text field is focused. */
     fun resetLayer() {
-        presses.clear()
+        abortInteraction()
         if (layer != "base") layer = "base"
         invalidate()
     }
@@ -190,7 +190,7 @@ class KeyboardView(
     /** Show a named layer (e.g. numbers) if the layout has it. */
     fun showLayer(name: String) {
         if (!engine.hasLayer(name)) return
-        presses.clear()
+        abortInteraction()
         layer = name
         invalidate()
     }
@@ -356,6 +356,13 @@ class KeyboardView(
     private val holdRunnable = Runnable { openMenu() }
     private val pauseRunnable = Runnable { openWordFan() }
 
+    /** Length of the path so far, in layout millimetres. */
+    private fun pathMm(p: Press): Double {
+        var d = 0.0
+        for (i in 1 until p.xs.size) d += Math.hypot(p.xs[i] - p.xs[i - 1], p.ys[i] - p.ys[i - 1])
+        return d
+    }
+
     private fun moved(x: Float, y: Float, x0: Float, y0: Float) = Math.hypot((x - x0).toDouble(), (y - y0).toDouble()).toFloat()
 
     /** A key whose plain tap types one space. */
@@ -410,7 +417,7 @@ class KeyboardView(
         if (fan != null || presses.size() != 1 || secure || !strokesEnabled || !fanSuggestions) return
         val id = presses.keyAt(0)
         val p = presses.valueAt(0)
-        if (p.xs.size < 8) return
+        if (p.xs.size < 8 || pathMm(p) < 12.0) return // a real swipe, not a hesitation on one key
         val options = GestureOptions(strokes = true, strokeMs = strokeMs, maxWords = 5u, fitScale = eff.scale)
         val g = engine.gesture(layer, p.xs, p.ys, p.ts, options) as? Gesture.Word ?: return
         val words = g.candidates.take(5)
@@ -427,7 +434,7 @@ class KeyboardView(
         }
         fan = buildFan(items, toPxX(p.xs[n], p.ys[n]), toPxY(p.xs[n], p.ys[n]))
         fanWords = words; fanIsWords = true; fanPointer = id
-        presses.remove(id); cancelHold(); pausePointer = -1
+        presses.clear(); cancelHold(); pausePointer = -1 // any other finger is dropped: it must not stay stuck under the fan
         if (haptics) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         invalidate()
     }
@@ -437,7 +444,6 @@ class KeyboardView(
         val id = holdPointer
         val p = presses.get(id) ?: return
         holdPointer = -1
-        val key = keys()[p.key]
         val items = ArrayList<FanItem>()
         if (!secure && strokesEnabled) {
             candidates.take(3).forEachIndexed { i, w -> items.add(FanItem(shorten(w, 12), value = w, action = { host.chooseWord(i) })) }
@@ -452,11 +458,27 @@ class KeyboardView(
         )
         items.add(FanItem("Fit", action = { host.openFit() }))
         items.add(FanItem("Settings", action = { host.openSettings() }))
-        fan = buildFan(items, toPxX(key.x, key.y), toPxY(key.x, key.y))
+        // Centred on where the finger is, so a thumb resting at the edge of a big key does not start on an item.
+        fan = buildFan(items, holdX, holdY)
         fanWords = emptyList(); fanIsWords = false; fanPointer = id
-        presses.remove(id); cancelPause()
+        presses.clear(); cancelPause()
         if (haptics) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         invalidate()
+    }
+
+    /** Drop every touch, timer and fan, e.g. when the field, layer or hand changes under the finger. */
+    private fun abortInteraction() {
+        cancelHold(); cancelPause(); presses.clear(); closeFan()
+    }
+
+    override fun onDetachedFromWindow() {
+        abortInteraction()
+        super.onDetachedFromWindow()
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (visibility != VISIBLE) abortInteraction()
     }
 
     private fun closeFan() {
@@ -500,7 +522,8 @@ class KeyboardView(
         val h = 5.8f * pxPerMm
         val m = 1.5f * pxPerMm
         val cx = x.coerceIn(w / 2 + m, maxOf(w / 2 + m, width - w / 2 - m))
-        val cy = y.coerceIn(h / 2 + m, maxOf(h / 2 + m, height - h / 2 - m))
+        val bottom = (height - navInset).toFloat()
+        val cy = y.coerceIn(h / 2 + m, maxOf(h / 2 + m, bottom - h / 2 - m))
         fanBox.set(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
         fanFill.color = if (hot) theme.accent else theme.chip
         canvas.drawRoundRect(fanBox, h / 2, h / 2, fanFill)
@@ -521,7 +544,8 @@ class KeyboardView(
         canvas.drawCircle(f.cx, f.cy, f.inner, fanRing)
         fanRing.alpha = 255
         for (i in f.items.indices) {
-            val (x, y) = f.itemCentre(i)
+            val x = f.itemX(i)
+            val y = f.itemY(i)
             val hot = i == f.parent
             if (hot) {
                 fanRing.color = theme.accent; fanRing.strokeWidth = maxOf(2f, 0.5f * pxPerMm)
@@ -532,8 +556,7 @@ class KeyboardView(
         if (f.parent >= 0) {
             val kids = f.items[f.parent].children
             for (j in kids.indices) {
-                val (x, y) = f.childCentre(f.parent, j)
-                fanChip(canvas, kids[j].label, x, y, j == f.child, kids[j].marked)
+                fanChip(canvas, kids[j].label, f.childX(f.parent, j), f.childY(f.parent, j), j == f.child, kids[j].marked)
             }
         }
     }
