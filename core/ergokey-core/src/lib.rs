@@ -2,6 +2,8 @@
 //!
 //! No module here may depend on Android or iOS APIs; all input is passed in.
 
+pub mod layout;
+
 /// Crate version, for diagnostics in the shells.
 pub fn version() -> &'static str {
     env!("CARGO_PKG_VERSION")
