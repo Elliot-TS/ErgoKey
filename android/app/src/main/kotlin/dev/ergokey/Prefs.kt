@@ -10,7 +10,7 @@ import android.content.Context
 object Prefs {
     private const val FILE = "ergokey"
     private const val SCREEN_WIDTH_MM = "screen_width_mm"
-    const val MIN_WIDTH_MM = 53f
+    const val MIN_WIDTH_MM = 59f
     const val MAX_WIDTH_MM = 200f
 
     /** What Android claims, used until the user calibrates. */
