@@ -104,9 +104,9 @@ fn rejects_bad_input_with_a_reason() {
     ));
     assert!(matches!(
         Layout::parse(
-            r#"{"format":"thumb-keyboard","version":2,"screen":{"width":1,"height":1},"keyDiameter":8,"swipeThreshold":3,"keys":[]}"#
+            r#"{"format":"thumb-keyboard","version":3,"screen":{"width":1,"height":1},"keyDiameter":8,"swipeThreshold":3,"keys":[]}"#
         ),
-        Err(LayoutError::UnsupportedVersion(2))
+        Err(LayoutError::UnsupportedVersion(3))
     ));
     let bad_action = r#"{"format":"thumb-keyboard","version":1,"screen":{"width":70,"height":155},"keyDiameter":8,"swipeThreshold":3,"keys":[{"x":1,"y":1,"tap":{"action":"explode"}}]}"#;
     assert!(matches!(

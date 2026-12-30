@@ -34,7 +34,7 @@ Layout files are untrusted (decision 0007). `Layout::parse` refuses a file that 
 
 `Layout::entered_texts()` lists every multi-character text a layout can enter, for the import report.
 
-## Keyboard package (version 2, planned: M2-10)
+## Keyboard package (version 2, in the core: `ergokey_core::package`)
 
 One file with one geometry and one or more mappings. Keys carry stable ids; a mapping is a table from key id to its tap and one label per dart (in the geometry's dart order). A mapping can be applied to any geometry with the same ids and is refused otherwise.
 
@@ -53,7 +53,7 @@ One file with one geometry and one or more mappings. Keys carry stable ids; a ma
 }
 ```
 
-A version 1 file converts to this in memory: its keys get ids by position, its labels become the mapping `default`. A mapping travels alone as `thumb-keyboard-mapping` (geometry id, key-id fingerprint, the table). All limits above apply to both parts.
+Ids are 1–32 letters, digits, `_`, `-`, `.` and unique in the package; a package has 1–8 mappings and a `base` page; a mapping names only keys and pages that exist and gives at most one label per dart. The core reads either version into the same `Layout` (`Layout::parse` accepts both; a version 2 file uses its default mapping), and the app can already install a version 2 file. A version 1 file converts to this in memory: its keys get ids by position, its labels become the mapping `default`. A mapping travels alone as `thumb-keyboard-mapping` (geometry id, key-id fingerprint, the table). All limits above apply to both parts.
 
 ## Settings
 
