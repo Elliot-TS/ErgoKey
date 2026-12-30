@@ -76,12 +76,25 @@ class KeyboardView(
     private var fwd = engine.fitMatrix(fitIdentity(), false).toDoubleArray()
     private var inv = engine.fitInverseMatrix(fitIdentity(), false).toDoubleArray()
 
-    private fun areaHeightMm() = if (fitMode && height > 0 && pxPerMm > 0f) (height - navInset) / pxPerMm.toDouble() else MAX_HEIGHT_MM
+    private fun areaHeightMm(): Double {
+        if (fitMode && height > 0 && pxPerMm > 0f) return (height - navInset) / pxPerMm.toDouble()
+        // The typing keyboard may never take more than 60% of the screen, whatever the saved fit.
+        val m = context.resources.displayMetrics
+        val mm = maxOf(m.widthPixels, m.heightPixels) * 0.6 / (Prefs.shortSidePx(context) / screenMm.toDouble())
+        return minOf(MAX_HEIGHT_MM, mm)
+    }
+
+    /** Only portrait phones use the fit (docs/product-spec.md): in landscape the keyboard is unfitted. */
+    private fun landscape() = context.resources.displayMetrics.let { it.widthPixels > it.heightPixels }
+
+    /** What is drawn and touched with: the fit, or none in landscape outside the fit screen. */
+    private var eff: Fit = fitIdentity()
 
     private fun recompute() {
-        fwd = engine.fitMatrix(fit, leftHanded).toDoubleArray()
-        inv = engine.fitInverseMatrix(fit, leftHanded).toDoubleArray()
-        hiMm = engine.fitExtentMm(fit, leftHanded)[3] + 2.0 + if (fitMode) 0.0 else bandMm
+        eff = if (landscape() && !fitMode) fitIdentity() else fit
+        fwd = engine.fitMatrix(eff, leftHanded).toDoubleArray()
+        inv = engine.fitInverseMatrix(eff, leftHanded).toDoubleArray()
+        hiMm = engine.fitExtentMm(eff, leftHanded)[3] + 2.0 + if (fitMode) 0.0 else bandMm
     }
 
     var haptics = true
@@ -184,6 +197,12 @@ class KeyboardView(
         }
     }
 
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        // The fit screen knows its real height only now: bring the fit inside it.
+        if (fitMode) fit = fit
+    }
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         pxPerMm = Prefs.shortSidePx(context) / screenMm
         val h = if (fitMode) MeasureSpec.getSize(heightMeasureSpec) else ((hiMm - loMm) * pxPerMm).toInt() + navInset
@@ -210,7 +229,7 @@ class KeyboardView(
 
     override fun onDraw(canvas: Canvas) {
         canvas.drawColor(0xFF1B1E23.toInt())
-        val radius = (diameter() / 2 * pxPerMm * fit.scale).toFloat()
+        val radius = (diameter() / 2 * pxPerMm * eff.scale).toFloat()
         textPaint.textSize = radius * 0.9f
         val pressed = HashSet<Int>()
         for (i in 0 until presses.size()) pressed.add(presses.valueAt(i).key)
@@ -312,7 +331,7 @@ class KeyboardView(
 
     /** Hand the finished touch to the core and act on what it decided. */
     private fun finish(p: Press) {
-        val options = GestureOptions(strokes = strokesEnabled, strokeMs = strokeMs, maxWords = 5u, fitScale = fit.scale)
+        val options = GestureOptions(strokes = strokesEnabled, strokeMs = strokeMs, maxWords = 5u, fitScale = eff.scale)
         when (val g = engine.gesture(layer, p.xs, p.ys, p.ts, options)) {
             is Gesture.Nothing -> Unit
             is Gesture.Word -> emitWord(g.candidates)
@@ -400,8 +419,8 @@ class KeyboardView(
             val dy = p.ys[n - 1] - p.ys[0]
             // A slow move is a word swipe, not a dart: no bubble then.
             if (strokesEnabled && p.ts[n - 1] - p.ts[0] > strokeMs) continue
-            val tap = engine.resolve(layer, p.key, 0.0, 0.0, fit.scale)
-            val out = engine.resolve(layer, p.key, dx, dy, fit.scale)
+            val tap = engine.resolve(layer, p.key, 0.0, 0.0, eff.scale)
+            val out = engine.resolve(layer, p.key, dx, dy, eff.scale)
             if (out == tap) continue // still a tap: nothing different to show
             val raw = when (out) {
                 is Output.Text -> if (shifted) out.text.uppercase() else out.text
@@ -417,7 +436,7 @@ class KeyboardView(
             }
             val text = if (raw.length > 6) raw.take(5) + "\u2026" else raw
             if (text.isBlank()) continue
-            val d = (diameter() * pxPerMm * fit.scale).toFloat()
+            val d = (diameter() * pxPerMm * eff.scale).toFloat()
             bubbleText.textSize = d * 0.6f
             val w = minOf(width.toFloat(), maxOf(d * 1.1f, bubbleText.measureText(text) + d * 0.5f))
             val cx = toPxX(p.xs[n - 1], p.ys[n - 1]).coerceIn(w / 2, maxOf(w / 2, width - w / 2))
@@ -497,7 +516,7 @@ class KeyboardView(
         if (k.darts.isEmpty()) return
         val size = radius * 0.5f
         for (d in k.darts) {
-            val dir = Hints.direction(d.angle, leftHanded, fit.rotationDeg)
+            val dir = Hints.direction(d.angle, leftHanded, eff.rotationDeg)
             val ux = dir.first
             val uy = dir.second
             var text = Hints.shorten(d.label)

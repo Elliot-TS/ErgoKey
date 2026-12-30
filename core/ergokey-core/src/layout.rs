@@ -589,10 +589,15 @@ impl Page {
     ///
     /// Returns `None` if `key` is out of range.
     pub fn resolve(&self, key: usize, dx: f64, dy: f64) -> Option<&Label> {
+        self.resolve_with(key, dx, dy, self.swipe_threshold)
+    }
+
+    /// [`resolve`](Self::resolve) with a different dart distance (the fit scales it).
+    pub fn resolve_with(&self, key: usize, dx: f64, dy: f64, threshold: f64) -> Option<&Label> {
         let k = self.keys.get(key)?;
         let moved = dx.hypot(dy);
         // Written so that NaN, zero movement and a zero threshold all give the tap.
-        if k.swipes.is_empty() || !(moved >= self.swipe_threshold && moved > 0.0) {
+        if k.swipes.is_empty() || !(moved >= threshold && moved > 0.0) {
             return Some(&k.tap);
         }
         let dir = dy.atan2(dx).to_degrees();

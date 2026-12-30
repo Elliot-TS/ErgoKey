@@ -546,10 +546,11 @@ impl Engine {
 
     /// Resolve a touch that began on `key` and moved by `(dx, dy)` millimetres.
     pub fn resolve(&self, layer: String, key: i32, dx: f64, dy: f64, fit_scale: f64) -> Output {
-        let page = self.scaled_page(&layer, fit_scale);
+        let page = self.page(&layer);
+        let threshold = page.swipe_threshold / Engine::safe_scale(fit_scale);
         usize::try_from(key)
             .ok()
-            .and_then(|k| page.resolve(k, dx, dy))
+            .and_then(|k| page.resolve_with(k, dx, dy, threshold))
             .map(output)
             .unwrap_or(Output::Nothing)
     }
@@ -604,15 +605,19 @@ impl Engine {
         self.layout.page(layer)
     }
 
+    fn safe_scale(fit_scale: f64) -> f64 {
+        if fit_scale.is_finite() {
+            fit_scale.clamp(0.25, 4.0)
+        } else {
+            1.0
+        }
+    }
+
     /// The page with its dart threshold divided by the fit's scale, so the distance the thumb has
     /// to travel does not change when the keyboard is made bigger or smaller.
     fn scaled_page(&self, layer: &str, fit_scale: f64) -> Cow<'_, Page> {
         let page = self.page(layer);
-        let s = if fit_scale.is_finite() {
-            fit_scale.clamp(0.25, 4.0)
-        } else {
-            1.0
-        };
+        let s = Engine::safe_scale(fit_scale);
         if (s - 1.0).abs() < 1e-9 {
             return Cow::Borrowed(page);
         }

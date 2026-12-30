@@ -236,7 +236,10 @@ impl Transform {
         }
         let b = extent(&t);
         let shift = |lo: f64, hi: f64, min: f64, max: f64| {
-            if lo < min {
+            if hi - lo > max - min {
+                // Cannot fit even at the smallest key size: spread the overflow evenly.
+                (min + max) / 2.0 - (lo + hi) / 2.0
+            } else if lo < min {
                 min - lo
             } else if hi > max {
                 max - hi

@@ -266,3 +266,26 @@ fn translated_moves_every_point_by_the_same_amount() {
     let (a, b) = (t.to_device(p), m.to_device(p));
     assert!(close((b.0 - a.0, b.1 - a.1), (5.0, -4.0)));
 }
+
+#[test]
+fn keys_wider_than_the_area_overflow_evenly_not_on_one_side() {
+    let cs = centres();
+    let narrow = Area {
+        min_x: -20.0,
+        max_x: 0.0,
+        min_y: 0.0,
+        max_y: 150.0,
+    };
+    let f = Transform::default().fitted(&cs, 6.64, narrow);
+    let r = f.scale * 6.64 / 2.0;
+    let (mut lo, mut hi) = (f64::MAX, f64::MIN);
+    for &c in &cs {
+        let d = f.to_device(c);
+        lo = lo.min(d.0 - r);
+        hi = hi.max(d.0 + r);
+    }
+    assert!(
+        ((lo - narrow.min_x) - (narrow.max_x - hi)).abs() < 1e-6,
+        "{lo} {hi}"
+    );
+}
