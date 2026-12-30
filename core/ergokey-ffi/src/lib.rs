@@ -139,6 +139,51 @@ fn caption(layout: &Layout, label: &Label) -> String {
     }
 }
 
+/// What a layout file is, for the import screen: whether it is usable, why not, and every text of
+/// more than one character it can type (so the person sees what they are installing).
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct LayoutReport {
+    pub ok: bool,
+    pub name: String,
+    pub errors: Vec<String>,
+    pub warnings: Vec<String>,
+    pub entered_texts: Vec<String>,
+}
+
+/// Check a layout file without installing it. Never panics; oversize, malformed or unsafe files
+/// come back with `ok = false` and the reasons.
+#[uniffi::export]
+pub fn inspect_layout(layout_json: String) -> LayoutReport {
+    let layout = match Layout::parse(&layout_json) {
+        Ok(l) => l,
+        Err(e) => {
+            return LayoutReport {
+                ok: false,
+                name: String::new(),
+                errors: vec![e.to_string()],
+                warnings: vec![],
+                entered_texts: vec![],
+            }
+        }
+    };
+    let report = layout.validate();
+    let mut errors = vec![];
+    let mut warnings = vec![];
+    for i in &report.issues {
+        match i.severity {
+            ergokey_core::layout::Severity::Error => errors.push(i.message.clone()),
+            ergokey_core::layout::Severity::Warning => warnings.push(i.message.clone()),
+        }
+    }
+    LayoutReport {
+        ok: !report.has_errors(),
+        name: layout.name.clone().unwrap_or_default(),
+        errors,
+        warnings,
+        entered_texts: layout.entered_texts(),
+    }
+}
+
 #[derive(uniffi::Object)]
 pub struct Engine {
     layout: Layout,
@@ -553,5 +598,54 @@ mod fallback_tests {
             Some(Words::new(list.into())),
         )
         .unwrap()
+    }
+}
+
+#[cfg(test)]
+mod inspect_tests {
+    use super::*;
+
+    fn bundled(name: &str) -> String {
+        std::fs::read_to_string(format!(
+            "{}/../../layouts/{name}",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn bundled_layouts_inspect_clean() {
+        for n in ["QWERTY.json", "12-key.json"] {
+            let r = inspect_layout(bundled(n));
+            assert!(r.ok, "{n}: {:?}", r.errors);
+            assert!(r.errors.is_empty());
+        }
+    }
+
+    #[test]
+    fn junk_and_oversize_files_are_reported_not_crashed_on() {
+        assert!(!inspect_layout("not json".into()).ok);
+        assert!(!inspect_layout(String::new()).ok);
+        assert!(!inspect_layout("x".repeat(300 * 1024)).ok);
+        assert!(!inspect_layout("[".repeat(100_000)).ok);
+    }
+
+    #[test]
+    fn a_layout_that_types_a_word_lists_it() {
+        let json = bundled("QWERTY.json").replacen("\"tap\":\"q\"", "\"tap\":\"hello\"", 1);
+        let r = inspect_layout(json);
+        assert!(r.ok, "{:?}", r.errors);
+        assert!(
+            r.entered_texts.contains(&"hello".to_string()),
+            "{:?}",
+            r.entered_texts
+        );
+    }
+
+    #[test]
+    fn a_layout_that_tries_to_run_a_command_is_refused() {
+        let json = bundled("QWERTY.json").replacen("\"tap\":\"q\"", "\"tap\":\"a\\nrm -rf\"", 1);
+        let r = inspect_layout(json);
+        assert!(!r.ok);
     }
 }

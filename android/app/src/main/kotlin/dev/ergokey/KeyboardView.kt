@@ -166,7 +166,12 @@ class KeyboardView(
             val lit = (!secure && i in pressed) || (!secure && shifted && k.label == "\u21E7")
             canvas.drawCircle(cx, cy, radius * 0.97f, if (lit) pressedPaint else keyPaint)
             val label = if (shifted && k.label.length == 1) k.label.uppercase() else k.label
+            // A caption wider than the key (an imported layout's word) shrinks to fit.
+            val full = textPaint.textSize
+            val wide = textPaint.measureText(label)
+            if (wide > radius * 1.7f) textPaint.textSize = full * radius * 1.7f / wide
             canvas.drawText(label, cx, cy + textPaint.textSize / 3, textPaint)
+            textPaint.textSize = full
         }
         drawTrail(canvas)
         drawBand(canvas)

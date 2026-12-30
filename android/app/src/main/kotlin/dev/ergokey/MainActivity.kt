@@ -1,6 +1,10 @@
 package dev.ergokey
 
 import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import android.os.Bundle
 import android.text.InputType
 import android.view.View
@@ -12,6 +16,7 @@ import android.widget.RadioGroup
 import android.widget.SeekBar
 import android.widget.LinearLayout
 import android.widget.TextView
+import uniffi.ergokey_ffi.inspectLayout
 
 /**
  * Settings and a text box to try the keyboard in. Changes apply the next time the keyboard opens.
@@ -19,6 +24,7 @@ import android.widget.TextView
  * change the width until the bar measures 30 mm.
  */
 class MainActivity : Activity() {
+    private var refreshLayouts: () -> Unit = {}
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val pad = (16 * resources.displayMetrics.density).toInt()
@@ -40,17 +46,38 @@ class MainActivity : Activity() {
 
         root.addView(heading("Layout"), LinearLayout.LayoutParams(match, wrap))
         val layoutGroup = RadioGroup(this).apply { setPadding(pad, 0, pad, 0); isSaveEnabled = false }
-        val names = mapOf("QWERTY.json" to "QWERTY (with numbers layer)", "12-key.json" to "12 keys")
-        for (file in Prefs.LAYOUTS) {
-            layoutGroup.addView(RadioButton(this).apply {
-                text = names[file] ?: file; id = View.generateViewId(); tag = file
-                isChecked = file == Prefs.layoutFile(this@MainActivity)
-            })
+        fun fillLayouts() {
+            layoutGroup.setOnCheckedChangeListener(null)
+            layoutGroup.removeAllViews()
+            val current = Prefs.layoutFile(this)
+            for (file in LayoutStore.all(this)) {
+                layoutGroup.addView(RadioButton(this).apply {
+                    text = LayoutStore.title(this@MainActivity, file); id = View.generateViewId(); tag = file
+                    isChecked = file == current
+                    if (!LayoutStore.isBundled(file)) setOnLongClickListener { confirmDelete(file) { fillLayouts() }; true }
+                })
+            }
+            layoutGroup.setOnCheckedChangeListener { g, id ->
+                (g.findViewById<View>(id)?.tag as? String)?.let { Prefs.setLayoutFile(this, it) }
+            }
         }
-        layoutGroup.setOnCheckedChangeListener { g, id ->
-            (g.findViewById<View>(id)?.tag as? String)?.let { Prefs.setLayoutFile(this, it) }
-        }
+        refreshLayouts = ::fillLayouts
+        fillLayouts()
         root.addView(layoutGroup, LinearLayout.LayoutParams(match, wrap))
+        root.addView(android.widget.Button(this).apply {
+            text = "Import a layout file\u2026"
+            setOnClickListener {
+                startActivityForResult(
+                    Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                        .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "text/plain", "application/octet-stream")),
+                    REQUEST_IMPORT,
+                )
+            }
+        }, LinearLayout.LayoutParams(wrap, wrap).apply { setMargins(pad, 0, pad, 0) })
+        root.addView(TextView(this).apply {
+            text = "Long-press an imported layout to delete it."
+            textSize = 12f; setPadding(pad, 0, pad, 0)
+        }, LinearLayout.LayoutParams(match, wrap))
         root.addView(check("Left-handed (mirror the keyboard)", Prefs.leftHanded(this)) { Prefs.setLeftHanded(this, it) }, LinearLayout.LayoutParams(match, wrap))
         root.addView(check("Haptic feedback (also needs Android touch feedback on)", Prefs.haptics(this)) { Prefs.setHaptics(this, it) }, LinearLayout.LayoutParams(match, wrap))
         root.addView(check("Show what a dart will type", Prefs.preview(this)) { Prefs.setPreview(this, it) }, LinearLayout.LayoutParams(match, wrap))
@@ -111,5 +138,74 @@ class MainActivity : Activity() {
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
         })
         setContentView(root)
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val uri = data?.data
+        if (requestCode != REQUEST_IMPORT || resultCode != RESULT_OK || uri == null) return
+        importFrom(uri)
+    }
+
+    /** Read a chosen file, let the core judge it, show what it would type, and install only if the person agrees. */
+    private fun importFrom(uri: Uri) {
+        val text = try {
+            contentResolver.openInputStream(uri)?.use { LayoutStore.readBounded(it) }
+        } catch (e: Exception) {
+            null
+        }
+        if (text == null) {
+            info("Cannot import", "The file could not be read, or it is larger than ${LayoutStore.MAX_BYTES / 1024} KiB.")
+            return
+        }
+        val report = inspectLayout(text)
+        if (!report.ok) {
+            info("This layout was refused", report.errors.take(5).joinToString("\n") { "\u2022 $it" })
+            return
+        }
+        val typed = if (report.enteredTexts.isEmpty()) {
+            "No key types more than one character."
+        } else {
+            "These keys type more than one character:\n" +
+                report.enteredTexts.take(20).joinToString("\n") { "\u2022 \u201C$it\u201D" } +
+                if (report.enteredTexts.size > 20) "\n\u2022 and ${report.enteredTexts.size - 20} more" else ""
+        }
+        val name = report.name.ifBlank { "Unnamed layout" }
+        val warn = if (report.warnings.isEmpty()) "" else "\n\n${report.warnings.size} warning(s), for example: ${report.warnings.first()}"
+        AlertDialog.Builder(this)
+            .setTitle("Import \u201C$name\u201D?")
+            .setMessage("$typed$warn\n\nA layout cannot send newlines after other text, and every file is checked again each time it loads.")
+            .setPositiveButton("Import") { _, _ ->
+                val saved = LayoutStore.saveNew(this, text)
+                if (saved == null) {
+                    info("Cannot import", "You can keep up to ${LayoutStore.MAX_CUSTOM} imported layouts. Delete one first.")
+                } else {
+                    Prefs.setLayoutFile(this, saved)
+                    refreshLayouts()
+                    Toast.makeText(this, "Imported and selected", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun confirmDelete(file: String, done: () -> Unit) {
+        AlertDialog.Builder(this)
+            .setTitle("Delete ${LayoutStore.title(this, file)}?")
+            .setPositiveButton("Delete") { _, _ ->
+                LayoutStore.delete(this, file)
+                if (Prefs.layoutFile(this) == file) Prefs.setLayoutFile(this, LayoutStore.BUNDLED[0])
+                done()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun info(title: String, message: String) {
+        AlertDialog.Builder(this).setTitle(title).setMessage(message).setPositiveButton("OK", null).show()
+    }
+
+    private companion object {
+        const val REQUEST_IMPORT = 41
     }
 }

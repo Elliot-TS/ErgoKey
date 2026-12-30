@@ -23,3 +23,7 @@ Ask: can this leak what is typed (screen, log, file, clipboard, backup)? Can unt
 - Check the final merged manifest of a built APK (not possible in CI yet; the source manifest is checked).
 - GitHub settings (branch protection, secret scanning, two-factor login) are checked by the owner.
 - `basic-toml` (via UniFFI) is unmaintained; no known vulnerability. Tracked.
+
+## Imported layouts
+
+The import screen uses the system file picker, so the app needs no storage permission. The file is read up to 256 KiB, judged by the core's parser (limits and safe-text rules, decision 0007), and shown to the person with every text of more than one character it can type. Only then is it saved, under a name the app generates (`custom-1.json` to `custom-8.json`) in private storage; the name inside the file is never used as a path. Every layout is parsed again each time the keyboard loads it, so a file edited on disk is still checked.

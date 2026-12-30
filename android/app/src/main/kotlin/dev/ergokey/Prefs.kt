@@ -35,16 +35,14 @@ object Prefs {
     }
 
     private const val LAYOUT = "layout_file"
-    /** The layouts the keyboard can switch between. Only these names are ever opened. */
-    val LAYOUTS = listOf("QWERTY.json", "12-key.json")
-
+    /** The chosen layout; only names [LayoutStore] hands out are ever accepted. */
     fun layoutFile(context: Context): String {
         val saved = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(LAYOUT, null)
-        return if (saved in LAYOUTS) saved!! else LAYOUTS[0]
+        return if (saved != null && LayoutStore.isKnown(context, saved)) saved else LayoutStore.BUNDLED[0]
     }
 
     fun setLayoutFile(context: Context, name: String) {
-        if (name in LAYOUTS) context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(LAYOUT, name).apply()
+        if (LayoutStore.isKnown(context, name)) context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(LAYOUT, name).apply()
     }
 
     private fun prefs(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
