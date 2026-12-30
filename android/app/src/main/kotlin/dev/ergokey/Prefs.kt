@@ -45,6 +45,17 @@ object Prefs {
         if (LayoutStore.isKnown(context, name)) context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(LAYOUT, name).apply()
     }
 
+    /** The chosen mapping of a layout file ("" is the file's own default); only ids the file offers are used by [LayoutStore.newEngine]. */
+    fun mapping(context: Context, layoutFile: String): String =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString("mapping.$layoutFile", "").orEmpty().take(32)
+
+    fun setMapping(context: Context, layoutFile: String, id: String) {
+        val e = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
+        if (id.isEmpty()) e.remove("mapping.$layoutFile") // a new file in a slot never inherits an old choice
+        else if (LayoutStore.isKnown(context, layoutFile)) e.putString("mapping.$layoutFile", id.take(32))
+        e.apply()
+    }
+
     private fun prefs(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
     const val MIN_STROKE_MS = 100

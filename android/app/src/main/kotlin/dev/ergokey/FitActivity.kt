@@ -30,7 +30,7 @@ class FitActivity : Activity() {
         val name = Prefs.layoutFile(this)
         layoutFile = name
         engine = try {
-            Engine(LayoutStore.read(this, name) ?: error("unknown layout"), null)
+            LayoutStore.newEngine(this, name, null)
         } catch (e: Exception) {
             finish()
             return

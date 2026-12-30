@@ -47,9 +47,32 @@ object LayoutStore {
         }
     }
 
+    /** An engine for a layout with the chosen mapping (the file's default if that is gone); throws if the layout is unusable. */
+    fun newEngine(context: Context, name: String, words: uniffi.ergokey_ffi.Words?): uniffi.ergokey_ffi.Engine {
+        val text = read(context, name) ?: error("unknown or oversize layout")
+        val id = Prefs.mapping(context, name)
+        if (id.isNotEmpty()) {
+            try { return uniffi.ergokey_ffi.Engine.withMapping(text, id, words) } catch (e: Exception) { /* fall back to the default */ }
+        }
+        return uniffi.ergokey_ffi.Engine(text, words)
+    }
+
+    /** The mappings a layout offers and which one is in use. */
+    fun mappings(context: Context, name: String): List<uniffi.ergokey_ffi.MappingInfo> =
+        try { read(context, name)?.let { uniffi.ergokey_ffi.layoutMappings(it) } ?: emptyList() } catch (e: Exception) { emptyList() }
+
+    fun currentMapping(context: Context, name: String): uniffi.ergokey_ffi.MappingInfo? {
+        val all = mappings(context, name)
+        val id = Prefs.mapping(context, name)
+        return all.firstOrNull { it.id == id } ?: try {
+            val d = read(context, name)?.let { inspectLayout(it).defaultMapping }
+            all.firstOrNull { it.id == d } ?: all.firstOrNull()
+        } catch (e: Exception) { all.firstOrNull() }
+    }
+
     /** An engine for a layout without a word list (previews, the fit screen); null if it cannot be loaded. */
     fun engine(context: Context, name: String): uniffi.ergokey_ffi.Engine? = try {
-        read(context, name)?.let { uniffi.ergokey_ffi.Engine(it, null) }
+        newEngine(context, name, null)
     } catch (e: Exception) {
         null
     }
@@ -101,6 +124,7 @@ object LayoutStore {
         d.mkdirs()
         d.listFiles { f -> f.name.endsWith(".tmp") }?.forEach { it.delete() }
         val name = (1..MAX_CUSTOM).map { "custom-$it.json" }.firstOrNull { !file(context, it).exists() } ?: return null
+        Prefs.setMapping(context, name, "")
         Prefs.resetFit(context, name) // a new file never inherits the fit of an earlier one in its slot
         val tmp = File(d, "$name.tmp")
         return try {
