@@ -1,0 +1,164 @@
+use ergokey_core::layout::*;
+use ergokey_core::package::*;
+
+fn bundled(name: &str) -> String {
+    std::fs::read_to_string(format!(
+        "{}/../../layouts/{name}",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap()
+}
+
+const V2: &str = r#"{
+  "format":"thumb-keyboard","version":2,"id":"mini","name":"Mini",
+  "geometry":{"screen":{"width":60,"height":130},"keyDiameter":8,"swipeThreshold":3,
+    "pages":{
+      "base":{"keys":[{"id":"a1","x":10,"y":10,"darts":[90,270]},{"id":"a2","x":30,"y":10,"darts":[]}]},
+      "num":{"name":"123","keys":[{"id":"n1","x":10,"y":10},{"id":"n2","x":30,"y":10}]}}},
+  "mappings":{"default":"abc","items":{
+    "abc":{"name":"ABC","pages":{"base":{"a1":{"tap":"a","darts":["A",null]},"a2":{"tap":"b"}},
+                                  "num":{"n1":{"tap":"1"},"n2":{"tap":{"action":"layer","layer":"base"}}}}},
+    "xyz":{"name":"XYZ","pages":{"base":{"a1":{"tap":"x"},"a2":{"tap":"y"}},
+                                  "num":{"n1":{"tap":"7"},"n2":{"tap":{"action":"layer","layer":"base"}}}}}}}
+}"#;
+
+#[test]
+fn every_v1_layout_converts_and_gives_the_same_layout_back() {
+    for f in ["QWERTY.json", "12-key.json"] {
+        let text = bundled(f);
+        let l = Layout::parse(&text).unwrap();
+        let pkg = Package::parse(&text).unwrap();
+        assert_eq!(pkg.layout(None).unwrap(), l, "{f}");
+        assert!(!pkg.validate().has_errors(), "{f}");
+        // exporting and reading again keeps everything
+        let again = Package::parse(&pkg.to_json()).unwrap();
+        assert_eq!(again.layout(None).unwrap(), l, "{f} round trip");
+        assert_eq!(again.fingerprint(), pkg.fingerprint());
+    }
+}
+
+#[test]
+fn v1_key_ids_are_unique_and_stable() {
+    let pkg = Package::parse(&bundled("QWERTY.json")).unwrap();
+    let mut seen = std::collections::BTreeSet::new();
+    for (_, p) in
+        std::iter::once(("base", &pkg.base)).chain(pkg.layers.iter().map(|(n, p)| (n.as_str(), p)))
+    {
+        for k in &p.keys {
+            assert!(valid_id(&k.id));
+            assert!(seen.insert(k.id.clone()), "duplicate {}", k.id);
+        }
+    }
+    assert_eq!(
+        Package::parse(&bundled("QWERTY.json"))
+            .unwrap()
+            .fingerprint(),
+        pkg.fingerprint()
+    );
+}
+
+#[test]
+fn a_v2_package_reads_and_layout_parse_accepts_it() {
+    let pkg = Package::parse(V2).unwrap();
+    assert_eq!(pkg.mappings.len(), 2);
+    let l = pkg.layout(None).unwrap();
+    assert_eq!(l.base.keys[0].tap, Label::Text("a".into()));
+    assert_eq!(l.base.keys[0].swipes[0].label, Label::Text("A".into()));
+    assert_eq!(l.base.keys[0].swipes[1].label, Label::None);
+    let x = pkg.layout(Some("xyz")).unwrap();
+    assert_eq!(x.base.keys[0].tap, Label::Text("x".into()));
+    // same geometry in both
+    assert_eq!(l.base.keys[0].x, x.base.keys[0].x);
+    assert_eq!(Layout::parse(V2).unwrap(), l);
+    assert!(!pkg.validate().has_errors());
+}
+
+#[test]
+fn mappings_travel_alone_only_to_the_same_keyboard() {
+    let mut pkg = Package::parse(V2).unwrap();
+    let file = pkg.mapping_json("xyz").unwrap();
+    pkg.mappings.remove("xyz");
+    assert_eq!(pkg.add_mapping(&file).unwrap(), "xyz");
+    // twice is refused
+    assert!(pkg.add_mapping(&file).is_err());
+    // another keyboard is refused
+    let mut other = Package::parse(&bundled("12-key.json")).unwrap();
+    assert!(other.add_mapping(&file).is_err());
+    // a changed fingerprint is refused
+    let forged = file.replace(&pkg.fingerprint(), "0000000000000000");
+    pkg.mappings.remove("xyz");
+    assert!(pkg.add_mapping(&forged).is_err());
+}
+
+#[test]
+fn hostile_packages_are_refused() {
+    let bad = |from: &str, to: &str| {
+        let t = V2.replace(from, to);
+        assert!(Package::parse(&t).is_err(), "accepted {to}");
+        assert!(Layout::parse(&t).is_err(), "layout accepted {to}");
+    };
+    bad(r#""id":"a1""#, r#""id":"a2""#); // duplicate key id
+    bad(r#""id":"a1""#, r#""id":"../x""#); // path-like id
+    bad(r#""id":"a1""#, r#""id":"""#); // empty id
+    bad(r#""tap":"a""#, r#""tap":"a\nrm -rf""#); // newline after characters
+    bad(r#""tap":"a""#, r#""tap":"abcdefghi""#); // too long
+    bad(r#""tap":"a""#, "\"tap\":\"\\u202e\""); // direction override
+    bad(r#""default":"abc""#, r#""default":"nope""#);
+    bad(r#""a1":{"tap":"x"}"#, r#""zz":{"tap":"x"}"#); // unknown key id in mapping
+    bad(r#""keyDiameter":8"#, r#""keyDiameter":0.1"#);
+    bad(
+        r#""x":10,"y":10,"darts":[90,270]"#,
+        r#""x":1e999,"y":10,"darts":[90,270]"#,
+    );
+    bad(r#""darts":["A",null]"#, r#""darts":["A",null,"B"]"#); // more labels than darts
+    bad(r#""name":"ABC""#, "\"name\":\"A\\u200bBC\""); // hidden char in a name
+    bad(r#""base":{"keys""#, r#""bse":{"keys""#); // no base page
+}
+
+#[test]
+fn size_and_count_limits_hold() {
+    let huge = format!("{}{}", &V2[..V2.len() - 1], " ".repeat(MAX_FILE_BYTES));
+    assert!(Package::parse(&huge).is_err());
+    // too many mappings
+    let mut items = String::new();
+    for i in 0..=MAX_MAPPINGS {
+        if i > 0 {
+            items.push(',');
+        }
+        items.push_str(&format!(r#""m{i}":{{"name":"M","pages":{{}}}}"#));
+    }
+    let t = format!(
+        r#"{{"format":"thumb-keyboard","version":2,"id":"x","geometry":{{"screen":{{"width":60,"height":130}},"keyDiameter":8,"swipeThreshold":3,"pages":{{"base":{{"keys":[{{"id":"k","x":1,"y":1}}]}}}}}},"mappings":{{"default":"m0","items":{{{items}}}}}}}"#
+    );
+    assert!(Package::parse(&t).is_err());
+    // too many keys on one page
+    let keys: Vec<String> = (0..=MAX_KEYS_PER_PAGE)
+        .map(|i| format!(r#"{{"id":"k{i}","x":{},"y":1}}"#, i * 10))
+        .collect();
+    let t = format!(
+        r#"{{"format":"thumb-keyboard","version":2,"id":"x","geometry":{{"screen":{{"width":60,"height":130}},"keyDiameter":8,"swipeThreshold":3,"pages":{{"base":{{"keys":[{}]}}}}}},"mappings":{{"default":"m","items":{{"m":{{"name":"M","pages":{{}}}}}}}}}}"#,
+        keys.join(",")
+    );
+    assert!(Package::parse(&t).is_err());
+}
+
+#[test]
+fn validation_names_the_mapping_and_flags_untyped_keys() {
+    let t = V2.replace(r#""a2":{"tap":"y"}"#, r#""a3":{"tap":"y"}"#);
+    // a3 does not exist: refused at parse
+    assert!(Package::parse(&t).is_err());
+    let t = V2.replace(r#","a2":{"tap":"y"}"#, "");
+    let pkg = Package::parse(&t).unwrap();
+    let r = pkg.validate();
+    assert!(r
+        .issues
+        .iter()
+        .any(|i| i.message.contains("mapping \"xyz\"") && i.message.contains("nothing mapped")));
+}
+
+#[test]
+fn entered_texts_cover_every_mapping() {
+    let t = V2.replace(r#""tap":"y""#, r#""tap":"yes""#);
+    let pkg = Package::parse(&t).unwrap();
+    assert_eq!(pkg.entered_texts(), vec!["yes".to_string()]);
+}

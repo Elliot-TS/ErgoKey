@@ -84,14 +84,14 @@ pub fn unsafe_text(t: &str) -> Option<&'static str> {
     None
 }
 
-fn check_text(what: &str, t: &str) -> Result<(), LayoutError> {
+pub(crate) fn check_text(what: &str, t: &str) -> Result<(), LayoutError> {
     match unsafe_text(t) {
         Some(why) => Err(LayoutError::Invalid(format!("{what} {why}"))),
         None => Ok(()),
     }
 }
 
-fn check_name(what: &str, t: &str) -> Result<(), LayoutError> {
+pub(crate) fn check_name(what: &str, t: &str) -> Result<(), LayoutError> {
     if t.chars().count() > MAX_NAME_CHARS || t.chars().any(|c| c.is_control() || is_hidden(c)) {
         return Err(LayoutError::Invalid(format!(
             "{what} must be at most {MAX_NAME_CHARS} visible characters"
@@ -100,7 +100,7 @@ fn check_name(what: &str, t: &str) -> Result<(), LayoutError> {
     Ok(())
 }
 
-fn check_range(what: &str, v: f64, lo: f64, hi: f64) -> Result<(), LayoutError> {
+pub(crate) fn check_range(what: &str, v: f64, lo: f64, hi: f64) -> Result<(), LayoutError> {
     if v.is_finite() && v >= lo && v <= hi {
         Ok(())
     } else {
@@ -198,6 +198,13 @@ impl std::error::Error for LayoutError {}
 
 // ---- raw serde shapes -------------------------------------------------
 
+/// Just enough of a file to tell which version it is.
+#[derive(Deserialize)]
+struct Head {
+    format: String,
+    version: i64,
+}
+
 #[derive(Deserialize)]
 struct RawLayout {
     format: String,
@@ -246,7 +253,7 @@ struct RawSwipe {
 
 #[derive(Deserialize)]
 #[serde(untagged)]
-enum RawLabel {
+pub(crate) enum RawLabel {
     Text(String),
     Accent {
         accent: String,
@@ -258,7 +265,7 @@ enum RawLabel {
     },
 }
 
-fn convert_label(raw: Option<RawLabel>) -> Result<Label, LayoutError> {
+pub(crate) fn convert_label(raw: Option<RawLabel>) -> Result<Label, LayoutError> {
     Ok(match raw {
         None => Label::None,
         Some(RawLabel::Text(s)) => {
@@ -367,6 +374,12 @@ impl Layout {
                 MAX_FILE_BYTES / 1024
             )));
         }
+        // A version 2 package is read as a package and flattened with its default mapping.
+        if let Ok(head) = serde_json::from_str::<Head>(json) {
+            if head.format == "thumb-keyboard" && head.version == 2 {
+                return crate::package::Package::parse(json)?.layout(None);
+            }
+        }
         let raw: RawLayout =
             serde_json::from_str(json).map_err(|e| LayoutError::Json(e.to_string()))?;
         if raw.format != "thumb-keyboard" {
@@ -467,7 +480,7 @@ impl ValidationReport {
     pub fn has_errors(&self) -> bool {
         self.had_error
     }
-    fn add(&mut self, severity: Severity, message: String) {
+    pub(crate) fn add(&mut self, severity: Severity, message: String) {
         if severity == Severity::Error {
             self.had_error = true;
         }
@@ -493,7 +506,7 @@ fn describe(name: &str) -> String {
     }
 }
 
-fn angle_gap(a: f64, b: f64) -> f64 {
+pub(crate) fn angle_gap(a: f64, b: f64) -> f64 {
     let d = (a - b).rem_euclid(360.0);
     d.min(360.0 - d)
 }
