@@ -58,7 +58,17 @@ class ErgoKeyService : InputMethodService() {
             it.shifted = shift
             it.toggleLabel = if (layoutFile == Prefs.LAYOUTS[0]) "12" else "Q"
             view = it
+            applySettings()
         }
+    }
+
+    /** Copy the saved settings into the view. */
+    private fun applySettings() {
+        val v = view ?: return
+        v.leftHanded = Prefs.leftHanded(this)
+        v.haptics = Prefs.haptics(this)
+        v.showTrail = Prefs.trail(this)
+        v.strokeMs = Prefs.strokeMs(this).toDouble()
     }
 
     /** Switch between the bundled layouts and remember the choice. */
@@ -72,8 +82,12 @@ class ErgoKeyService : InputMethodService() {
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         clearSwipe() // chips and the remembered word never carry into another field or a restart
-        view?.setScreenWidthMm(Prefs.screenWidthMm(this))
         field = FieldKind.of(info)
+        if (Prefs.layoutFile(this) != layoutFile) {
+            setInputView(onCreateInputView()) // the settings screen changed the layout
+        }
+        view?.setScreenWidthMm(Prefs.screenWidthMm(this))
+        applySettings()
         view?.secure = field.secure
         view?.strokesEnabled = field.wordFeatures
         if (!restarting) {
