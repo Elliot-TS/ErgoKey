@@ -1,8 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="ErgoKey logo">
-  <title>ErgoKey</title>
-  <rect width="512" height="512" rx="112" fill="#161B24"/>
-  <circle cx="142.5" cy="274.8" r="36.7" fill="#E8ECF4"/><circle cx="219.5" cy="233.8" r="36.7" fill="#E8ECF4"/><circle cx="296.5" cy="192.9" r="36.7" fill="#E8ECF4"/><circle cx="215.5" cy="319.1" r="36.7" fill="#E8ECF4"/><circle cx="292.5" cy="278.2" r="36.7" fill="#E8ECF4"/>
-  <circle cx="369.5" cy="237.2" r="36.7" fill="#4F8DF7"/>
-  <line x1="369.4" y1="237.2" x2="412.7" y2="200.9" stroke="#4F8DF7" stroke-width="18.3" stroke-linecap="round"/>
-  <path d="M434.1,183.0L417.5,232.6L382.4,190.7z" fill="#4F8DF7"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 100 100" role="img" aria-label="ErgoKey logo"><title>ErgoKey</title><rect width="100" height="100" fill="#262A31"/><g transform="translate(50 50) scale(.74) translate(-50 -50)"><circle cx="47.4" cy="35.1" r="9.1" fill="#3A3F47"/><circle cx="67.9" cy="27.3" r="9.1" fill="#3A3F47"/><circle cx="86.9" cy="22.7" r="9.1" fill="#3A3F47"/><circle cx="28.7" cy="45.4" r="9.1" fill="#3A3F47"/><circle cx="82.1" cy="41.1" r="9.1" fill="#3A3F47"/><circle cx="13.1" cy="56.6" r="9.1" fill="#3A3F47"/><circle cx="45.5" cy="54.4" r="9.1" fill="#3A3F47"/><circle cx="63.3" cy="46.0" r="9.1" fill="#3A3F47"/><circle cx="29.9" cy="65.6" r="9.1" fill="#3A3F47"/><circle cx="60.4" cy="66.2" r="9.1" fill="#3A3F47"/><circle cx="78.3" cy="59.7" r="9.1" fill="#3A3F47"/><circle cx="44.9" cy="77.3" r="9.1" fill="#3A3F47"/><path d="M29.9 65.6C32.8 60.5 41.8 38.4 47.4 35.1C53.0 31.8 57.5 45.0 63.3 46.0C69.1 47.0 79.0 41.9 82.1 41.1" fill="none" stroke="#7FB2FF" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="29.9" cy="65.6" r="6" fill="#7FB2FF"/><circle cx="82.1" cy="41.1" r="8" fill="#EAF1F8"/></g></svg>
