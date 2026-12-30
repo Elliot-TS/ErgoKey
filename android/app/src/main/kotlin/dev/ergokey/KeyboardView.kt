@@ -55,6 +55,7 @@ class KeyboardView(
     var haptics = true
     var showTrail = true
     var showPreview = true
+    var showHints = true
     var strokeMs = 200.0
 
     /** Letters are drawn as capitals while shift is on. */
@@ -173,6 +174,7 @@ class KeyboardView(
             val cy = toPxY(k.y)
             val lit = (!secure && i in pressed) || (!secure && shifted && k.label == "\u21E7")
             canvas.drawCircle(cx, cy, radius * 0.97f, if (lit) pressedPaint else keyPaint)
+            if (showHints) drawHints(canvas, k, cx, cy, radius)
             val label = if (shifted && k.label.length == 1) k.label.uppercase() else k.label
             // A caption wider than the key (an imported layout's word) shrinks to fit.
             val full = textPaint.textSize
@@ -378,6 +380,51 @@ class KeyboardView(
             val r = RectF(cx - w / 2, cy - d * 0.55f, cx + w / 2, cy + d * 0.55f)
             canvas.drawRoundRect(r, d / 4, d / 4, bubblePaint)
             canvas.drawText(text, cx, cy + bubbleText.textSize / 3, bubbleText)
+        }
+    }
+
+    private val hintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFF8FB0DC.toInt()
+        textAlign = Paint.Align.CENTER
+    }
+    private val chevronPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFF8FB0DC.toInt()
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+
+    /** What each dart types, set toward its direction inside the key, with a small arrow head on the rim. */
+    private fun drawHints(canvas: Canvas, k: KeyView, cx: Float, cy: Float, radius: Float) {
+        if (k.darts.isEmpty()) return
+        hintPaint.textSize = radius * 0.5f
+        chevronPaint.strokeWidth = radius * 0.08f
+        for (d in k.darts) {
+            val a = Math.toRadians(d.angle)
+            // Layout y points up, the screen's y points down; the mirror flips x.
+            val ux = (if (leftHanded) -Math.cos(a) else Math.cos(a)).toFloat()
+            val uy = (-Math.sin(a)).toFloat()
+            val text = if (d.label.length > 3) d.label.take(2) + "\u2026" else d.label
+            if (text.isBlank()) continue
+            val tx = cx + ux * radius * 0.56f
+            val ty = cy + uy * radius * 0.56f
+            val wide = hintPaint.measureText(text)
+            val full = hintPaint.textSize
+            if (wide > radius * 0.7f) hintPaint.textSize = full * radius * 0.7f / wide
+            canvas.drawText(text, tx, ty + hintPaint.textSize / 3, hintPaint)
+            hintPaint.textSize = full
+            // A small arrow head just inside the rim, pointing outwards.
+            val rr = radius * 0.86f
+            val px = cx + ux * rr
+            val py = cy + uy * rr
+            val s = radius * 0.09f
+            val nx = -uy // perpendicular
+            val ny = ux
+            val path = Path()
+            path.moveTo(px - ux * s + nx * s, py - uy * s + ny * s)
+            path.lineTo(px, py)
+            path.lineTo(px - ux * s - nx * s, py - uy * s - ny * s)
+            canvas.drawPath(path, chevronPaint)
         }
     }
 }

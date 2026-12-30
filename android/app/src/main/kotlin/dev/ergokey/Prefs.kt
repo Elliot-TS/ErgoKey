@@ -60,6 +60,9 @@ object Prefs {
     fun trail(context: Context) = prefs(context).getBoolean("trail", true)
     fun setTrail(context: Context, v: Boolean) = prefs(context).edit().putBoolean("trail", v).apply()
 
+    fun hints(context: Context) = prefs(context).getBoolean("hints", true)
+    fun setHints(context: Context, v: Boolean) = prefs(context).edit().putBoolean("hints", v).apply()
+
     fun preview(context: Context) = prefs(context).getBoolean("preview", true)
     fun setPreview(context: Context, v: Boolean) = prefs(context).edit().putBoolean("preview", v).apply()
 

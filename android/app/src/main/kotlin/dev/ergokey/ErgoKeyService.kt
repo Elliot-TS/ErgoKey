@@ -69,6 +69,7 @@ class ErgoKeyService : InputMethodService() {
         v.haptics = Prefs.haptics(this)
         v.showTrail = Prefs.trail(this)
         v.showPreview = Prefs.preview(this)
+        v.showHints = Prefs.hints(this)
         v.strokeMs = Prefs.strokeMs(this).toDouble()
     }
 
