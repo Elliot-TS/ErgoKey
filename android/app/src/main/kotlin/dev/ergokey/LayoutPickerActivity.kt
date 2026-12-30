@@ -119,6 +119,9 @@ class LayoutPickerActivity : Activity() {
         } catch (e: Exception) { "Cannot be loaded" }
         card.addView(ui.labels(LayoutStore.title(this, file), if (selected) "In use · $detail" else detail), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val maps = LayoutStore.mappings(this, file)
+        if (engine != null) {
+            card.addView(ui.button("Edit keys") { startActivity(Intent(this, MappingActivity::class.java).putExtra(MappingActivity.EXTRA_LAYOUT, file)) }.apply { minWidth = 0; minimumWidth = 0 })
+        }
         if (maps.size > 1) {
             card.addView(ui.button("Mapping") { chooseMapping(file, maps) }.apply { minWidth = 0; minimumWidth = 0 })
         }

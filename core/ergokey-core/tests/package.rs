@@ -195,3 +195,60 @@ fn deeply_nested_json_is_refused_without_a_crash() {
     let t = format!("{}{}", "[".repeat(5000), "]".repeat(5000));
     assert!(Package::parse(&t).is_err());
 }
+
+#[test]
+fn editing_a_copy_changes_only_the_copy() {
+    let mut pkg = Package::parse(V2).unwrap();
+    pkg.duplicate_mapping("abc", "mine", "Mine").unwrap();
+    pkg.set_label("mine", "base", "a1", None, "q").unwrap();
+    pkg.set_label("mine", "base", "a1", Some(1), "Z").unwrap();
+    let mine = pkg.layout(Some("mine")).unwrap();
+    assert_eq!(mine.base.keys[0].tap, Label::Text("q".into()));
+    assert_eq!(mine.base.keys[0].swipes[1].label, Label::Text("Z".into()));
+    assert_eq!(
+        pkg.layout(Some("abc")).unwrap().base.keys[0].tap,
+        Label::Text("a".into())
+    );
+    // shape untouched, fingerprint untouched, and the copy travels as a mapping file
+    let fp = pkg.fingerprint();
+    let file = pkg.mapping_json("mine").unwrap();
+    let mut fresh = Package::parse(V2).unwrap();
+    assert_eq!(fresh.fingerprint(), fp);
+    assert_eq!(fresh.add_mapping(&file).unwrap(), "mine");
+    assert_eq!(fresh.layout(Some("mine")).unwrap(), mine);
+    assert!(!pkg.validate().has_errors());
+}
+
+#[test]
+fn hostile_edits_are_refused() {
+    let mut pkg = Package::parse(V2).unwrap();
+    for bad in [
+        "a\nrm -rf",
+        "abcdefghi",
+        "\u{202e}x",
+        "\u{200b}",
+        "a\u{0}b",
+        "\u{1b}[2J",
+    ] {
+        assert!(
+            pkg.set_label("abc", "base", "a1", None, bad).is_err(),
+            "{bad:?}"
+        );
+    }
+    // a lone newline is a plain Enter and is fine
+    assert!(pkg.set_label("abc", "base", "a1", None, "\n").is_ok());
+    assert!(pkg.set_label("abc", "base", "zz", None, "x").is_err());
+    assert!(pkg.set_label("abc", "nope", "a1", None, "x").is_err());
+    assert!(pkg.set_label("abc", "base", "a1", Some(5), "x").is_err());
+    assert!(pkg.set_label("nope", "base", "a1", None, "x").is_err());
+    // the way back from the numeric layer cannot be overwritten
+    assert!(pkg.set_label("abc", "num", "n2", None, "x").is_err());
+    // limits on copies and ids
+    assert!(pkg.duplicate_mapping("abc", "../x", "X").is_err());
+    assert!(pkg.duplicate_mapping("abc", "abc", "X").is_err());
+    for i in 0..MAX_MAPPINGS {
+        let _ = pkg.duplicate_mapping("abc", &format!("c{i}"), "C");
+    }
+    assert!(pkg.mappings.len() <= MAX_MAPPINGS);
+    assert!(pkg.remove_mapping("abc").is_err()); // the default stays
+}

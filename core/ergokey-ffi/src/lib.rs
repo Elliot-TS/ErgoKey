@@ -252,7 +252,13 @@ fn mapping_infos(p: &Package) -> Vec<MappingInfo> {
 /// The mappings a layout file offers; empty if it cannot be read.
 #[uniffi::export]
 pub fn layout_mappings(layout_json: String) -> Vec<MappingInfo> {
-    Package::parse(&layout_json)
+    layout_mappings_with(layout_json, vec![])
+}
+
+/// The mappings a layout offers together with the user's own.
+#[uniffi::export]
+pub fn layout_mappings_with(layout_json: String, user_mappings: Vec<String>) -> Vec<MappingInfo> {
+    Package::with_user_mappings(&layout_json, &user_mappings)
         .map(|p| mapping_infos(&p))
         .unwrap_or_default()
 }
@@ -324,11 +330,12 @@ pub struct Engine {
 impl Engine {
     fn build(
         layout_json: &str,
+        extras: &[String],
         mapping: Option<&str>,
         words: Option<Arc<Words>>,
     ) -> Result<Arc<Engine>, EngineError> {
         let bad = |reason: String| EngineError::BadLayout { reason };
-        let layout = Package::parse(layout_json)
+        let layout = Package::with_user_mappings(layout_json, extras)
             .and_then(|p| p.layout(mapping))
             .map_err(|e| bad(shown(&e.to_string())))?;
         let report = layout.validate();
@@ -357,7 +364,7 @@ impl Engine {
     /// Parse and validate a layout. Layouts with validation errors are refused.
     #[uniffi::constructor]
     pub fn new(layout_json: String, words: Option<Arc<Words>>) -> Result<Arc<Engine>, EngineError> {
-        Self::build(&layout_json, None, words)
+        Self::build(&layout_json, &[], None, words)
     }
 
     /// Like [`new`](Self::new) with one of the file's mappings; an unknown mapping is refused.
@@ -367,7 +374,19 @@ impl Engine {
         mapping: String,
         words: Option<Arc<Words>>,
     ) -> Result<Arc<Engine>, EngineError> {
-        Self::build(&layout_json, Some(&mapping), words)
+        Self::build(&layout_json, &[], Some(&mapping), words)
+    }
+
+    /// Like [`with_mapping`](Self::with_mapping), with the user's own mappings (files made by the
+    /// mapping editor) added to the keyboard's. A file that does not fit this keyboard is skipped.
+    #[uniffi::constructor]
+    pub fn with_user_mappings(
+        layout_json: String,
+        user_mappings: Vec<String>,
+        mapping: String,
+        words: Option<Arc<Words>>,
+    ) -> Result<Arc<Engine>, EngineError> {
+        Self::build(&layout_json, &user_mappings, Some(&mapping), words)
     }
 
     /// Reference screen size in millimetres: width, height.
@@ -1171,6 +1190,50 @@ mod mapping_tests {
         "xyz":{"name":"XYZ","pages":{"base":{"a1":{"tap":"x"},"a2":{"tap":"y"}}}}}}}"#;
 
     #[test]
+    fn the_editor_makes_a_user_mapping_the_engine_can_use() {
+        let ed = MappingEditor::new(V2.into(), vec![]).unwrap();
+        ed.duplicate("abc".into(), "user-1".into(), "Mine".into())
+            .unwrap();
+        ed.set_text("user-1".into(), "base".into(), "a1".into(), -1, "q".into())
+            .unwrap();
+        assert!(ed
+            .set_text(
+                "user-1".into(),
+                "base".into(),
+                "a1".into(),
+                -1,
+                "a\nrm".into()
+            )
+            .is_err());
+        let keys = ed.keys("user-1".into(), "base".into());
+        assert_eq!(keys[0].tap.text, "q");
+        let file = ed.mapping_file("user-1".into());
+        assert!(!file.is_empty());
+        let e = Engine::with_user_mappings(V2.into(), vec![file.clone()], "user-1".into(), None)
+            .unwrap();
+        assert_eq!(
+            e.resolve("base".into(), 0, 0.0, 0.0, 1.0),
+            Output::Text { text: "q".into() }
+        );
+        assert_eq!(layout_mappings_with(V2.into(), vec![file.clone()]).len(), 3);
+        // a file for another keyboard is skipped, not applied
+        assert_eq!(
+            layout_mappings_with(
+                std::fs::read_to_string(format!(
+                    "{}/../../layouts/12-key.json",
+                    env!("CARGO_MANIFEST_DIR")
+                ))
+                .unwrap(),
+                vec![file]
+            )
+            .iter()
+            .filter(|m| m.id == "user-1")
+            .count(),
+            0
+        );
+    }
+
+    #[test]
     fn inspect_lists_mappings_and_engine_uses_the_chosen_one() {
         let r = inspect_layout(V2.into());
         assert!(r.ok, "{:?}", r.errors);
@@ -1188,5 +1251,196 @@ mod mapping_tests {
         );
         assert!(Engine::with_mapping(V2.into(), "nope".into(), None).is_err());
         assert_eq!(layout_mappings("garbage".into()).len(), 0);
+    }
+}
+
+// ---- the mapping editor ------------------------------------------------------
+
+/// One key as the editor shows it: where it is and what it types in the chosen mapping.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct EditKey {
+    pub id: String,
+    pub x: f64,
+    pub y: f64,
+    pub tap: EditSlot,
+    pub darts: Vec<EditSlot>,
+}
+
+/// What one tap or dart types: the text to show and whether it can be changed (actions cannot).
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct EditSlot {
+    /// For a dart, its direction in degrees (counter-clockwise from the right); 0 for the tap.
+    pub angle: f64,
+    pub text: String,
+    pub fixed: bool,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PageInfo {
+    pub id: String,
+    pub title: String,
+}
+
+/// Edits the mappings of one keyboard. Every change goes through the core's checks; the keys,
+/// their places and the fit are never touched.
+#[derive(uniffi::Object)]
+pub struct MappingEditor {
+    pkg: std::sync::Mutex<Package>,
+}
+
+fn edit_err(e: ergokey_core::layout::LayoutError) -> EngineError {
+    EngineError::BadLayout {
+        reason: shown(&e.to_string()),
+    }
+}
+
+fn slot(layout: &Layout, l: &Label, angle: f64) -> EditSlot {
+    EditSlot {
+        angle,
+        text: match l {
+            Label::Text(t) => shown(t),
+            Label::Accent { text, .. } => shown(text),
+            other => caption(layout, other),
+        },
+        fixed: matches!(l, Label::Action(_)),
+    }
+}
+
+#[uniffi::export]
+impl MappingEditor {
+    #[uniffi::constructor]
+    pub fn new(
+        layout_json: String,
+        user_mappings: Vec<String>,
+    ) -> Result<Arc<MappingEditor>, EngineError> {
+        let pkg = Package::with_user_mappings(&layout_json, &user_mappings).map_err(edit_err)?;
+        Ok(Arc::new(MappingEditor {
+            pkg: std::sync::Mutex::new(pkg),
+        }))
+    }
+
+    pub fn mappings(&self) -> Vec<MappingInfo> {
+        mapping_infos(&self.pkg.lock().unwrap())
+    }
+
+    pub fn default_mapping(&self) -> String {
+        self.pkg.lock().unwrap().default_mapping.clone()
+    }
+
+    /// The pages (base first) with the text to show on their tab.
+    pub fn pages(&self) -> Vec<PageInfo> {
+        let p = self.pkg.lock().unwrap();
+        let mut v = vec![PageInfo {
+            id: "base".into(),
+            title: "abc".into(),
+        }];
+        for (id, page) in &p.layers {
+            v.push(PageInfo {
+                id: id.clone(),
+                title: shown(&page.name.clone().unwrap_or_else(|| id.clone())),
+            });
+        }
+        v
+    }
+
+    pub fn key_diameter(&self, page: String) -> f64 {
+        let p = self.pkg.lock().unwrap();
+        if page == "base" {
+            p.base.key_diameter
+        } else {
+            p.layers
+                .get(&page)
+                .map(|g| g.key_diameter)
+                .unwrap_or(p.base.key_diameter)
+        }
+    }
+
+    /// The keys of a page with what they type in a mapping.
+    pub fn keys(&self, mapping: String, page: String) -> Vec<EditKey> {
+        let p = self.pkg.lock().unwrap();
+        let Ok(layout) = p.layout(Some(&mapping)) else {
+            return vec![];
+        };
+        let geo = if page == "base" {
+            Some(&p.base)
+        } else {
+            p.layers.get(&page)
+        };
+        let (Some(geo), Some(lp)) = (geo, Some(layout.page(&page))) else {
+            return vec![];
+        };
+        geo.keys
+            .iter()
+            .zip(&lp.keys)
+            .map(|(g, k)| EditKey {
+                id: g.id.clone(),
+                x: g.x,
+                y: g.y,
+                tap: slot(&layout, &k.tap, 0.0),
+                darts: k
+                    .swipes
+                    .iter()
+                    .map(|d| slot(&layout, &d.label, d.angle))
+                    .collect(),
+            })
+            .collect()
+    }
+
+    pub fn duplicate(&self, from: String, id: String, name: String) -> Result<(), EngineError> {
+        self.pkg
+            .lock()
+            .unwrap()
+            .duplicate_mapping(&from, &id, &name)
+            .map_err(edit_err)
+    }
+
+    pub fn rename(&self, id: String, name: String) -> Result<(), EngineError> {
+        self.pkg
+            .lock()
+            .unwrap()
+            .rename_mapping(&id, &name)
+            .map_err(edit_err)
+    }
+
+    pub fn remove(&self, id: String) -> Result<(), EngineError> {
+        self.pkg
+            .lock()
+            .unwrap()
+            .remove_mapping(&id)
+            .map_err(edit_err)
+    }
+
+    /// Set what a key types: `slot` is -1 for the tap, otherwise the dart's index.
+    pub fn set_text(
+        &self,
+        mapping: String,
+        page: String,
+        key: String,
+        slot: i32,
+        text: String,
+    ) -> Result<(), EngineError> {
+        let slot = if slot < 0 { None } else { Some(slot as usize) };
+        self.pkg
+            .lock()
+            .unwrap()
+            .set_label(&mapping, &page, &key, slot, &text)
+            .map_err(edit_err)
+    }
+
+    /// A mapping as a file for storing or sharing; empty if there is none by that id.
+    pub fn mapping_file(&self, id: String) -> String {
+        self.pkg
+            .lock()
+            .unwrap()
+            .mapping_json(&id)
+            .unwrap_or_default()
+    }
+
+    /// Every text of more than one character a mapping can type, for the person to see before saving.
+    pub fn entered_texts(&self, mapping: String) -> Vec<String> {
+        let p = self.pkg.lock().unwrap();
+        p.layout(Some(&mapping))
+            .map(|l| l.entered_texts())
+            .unwrap_or_default()
     }
 }
