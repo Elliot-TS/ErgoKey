@@ -761,16 +761,17 @@ impl Package {
         }
         // Every layer must still lead back to base.
         let back_to_base = Label::Action(Action::Layer("base".into()));
-        let trapped = self.layout(Some(mapping)).ok().and_then(|l| {
-            l.layers.iter().find_map(|(name, p)| {
+        let trapped = match self.layout(Some(mapping)) {
+            Err(_) => Some("?".to_string()),
+            Ok(l) => l.layers.iter().find_map(|(name, p)| {
                 let back = p.keys.iter().any(|k| {
                     k.tap == back_to_base
                         || k.swipes.iter().any(|s| s.label == back_to_base)
                         || k.hold.as_ref() == Some(&back_to_base)
                 });
                 (!back).then(|| name.clone())
-            })
-        });
+            }),
+        };
         if let Some(name) = trapped {
             if let Some(m) = self.mappings.get_mut(mapping) {
                 m.pages = before;

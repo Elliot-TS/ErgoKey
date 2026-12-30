@@ -1500,6 +1500,7 @@ impl MappingEditor {
                     })
                 }
             },
+            "text" if value.is_empty() => (slot, Label::None),
             "text" => (slot, Label::Text(value)),
             _ => {
                 return Err(EngineError::BadLayout {
