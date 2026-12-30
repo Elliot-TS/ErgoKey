@@ -133,6 +133,9 @@ impl Engine {
                 hi = hi.max(k.y + r);
             }
         }
+        if lo > hi {
+            return vec![0.0, 0.0];
+        }
         vec![lo, hi]
     }
 

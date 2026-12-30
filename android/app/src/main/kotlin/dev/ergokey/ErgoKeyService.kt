@@ -1,32 +1,97 @@
 package dev.ergokey
 
 import android.inputmethodservice.InputMethodService
+import android.text.InputType
+import android.util.Log
 import android.view.KeyEvent
 import android.view.View
+import android.view.inputmethod.EditorInfo
+import uniffi.ergokey_ffi.Engine
 import uniffi.ergokey_ffi.Output
+import java.text.Normalizer
 
 /** The system keyboard. Decisions about touches live in the Rust core; this commits text. */
 class ErgoKeyService : InputMethodService() {
     private var shift = false
+    private var view: KeyboardView? = null
+
+    private fun loadEngine(name: String): Engine? = try {
+        Engine(assets.open(name).bufferedReader().use { it.readText() })
+    } catch (e: Exception) {
+        Log.e(TAG, "cannot load layout $name", e)
+        null
+    }
 
     override fun onCreateInputView(): View {
-        val json = assets.open("QWERTY.json").bufferedReader().use { it.readText() }
-        return KeyboardView(this, json, ::onOutput)
+        val engine = loadEngine("QWERTY.json") ?: error("bundled layout QWERTY.json is unusable")
+        return KeyboardView(this, engine, ::onOutput).also { view = it }
+    }
+
+    override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
+        super.onStartInputView(info, restarting)
+        if (!restarting) {
+            shift = false
+            view?.resetLayer()
+        }
     }
 
     private fun onOutput(out: Output) {
         val ic = currentInputConnection ?: return
         when (out) {
             is Output.Text -> {
-                val t = if (shift && out.text.length == 1) out.text.uppercase() else out.text
-                if (out.text == "\n") sendDownUp(KeyEvent.KEYCODE_ENTER) else ic.commitText(t, 1)
-                if (shift && out.text.length == 1) shift = false
+                if (out.text == "\n") {
+                    enter()
+                } else {
+                    val t = if (shift && out.text.length == 1) out.text.uppercase() else out.text
+                    ic.commitText(t, 1)
+                }
+                if (shift) shift = false
             }
-            is Output.Backspace -> ic.deleteSurroundingText(1, 0)
+            is Output.Accent -> accent(out.mark, out.text)
+            is Output.Backspace -> backspace()
             is Output.Shift -> shift = !shift
             is Output.Cursor -> cursor(out.name)
-            is Output.Accent, is Output.SwitchLayer, is Output.Nothing -> Unit
+            is Output.SwitchLayer, is Output.Nothing -> Unit
         }
+    }
+
+    /** Enter performs the field's action (Search, Go, Send, Done) when it has one, else a newline. */
+    private fun enter() {
+        val info = currentInputEditorInfo
+        val action = (info?.imeOptions ?: 0) and EditorInfo.IME_MASK_ACTION
+        val multiLine = ((info?.inputType ?: 0) and InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0
+        val noEnterAction = ((info?.imeOptions ?: 0) and EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0
+        if (!multiLine && !noEnterAction &&
+            action != EditorInfo.IME_ACTION_NONE && action != EditorInfo.IME_ACTION_UNSPECIFIED
+        ) {
+            currentInputConnection?.performEditorAction(action)
+        } else {
+            sendDownUp(KeyEvent.KEYCODE_ENTER)
+        }
+    }
+
+    private fun backspace() {
+        val ic = currentInputConnection ?: return
+        if (!ic.getSelectedText(0).isNullOrEmpty()) {
+            ic.commitText("", 1)
+        } else {
+            ic.deleteSurroundingText(1, 0)
+        }
+    }
+
+    /** Combine the mark with a preceding letter if they form one character, else insert the mark's text. */
+    private fun accent(mark: String, text: String) {
+        val ic = currentInputConnection ?: return
+        val before = ic.getTextBeforeCursor(1, 0)?.toString().orEmpty()
+        if (before.isNotEmpty() && before.last().isLetter()) {
+            val combined = Normalizer.normalize(before + mark, Normalizer.Form.NFC)
+            if (combined.length == 1) {
+                ic.deleteSurroundingText(1, 0)
+                ic.commitText(combined, 1)
+                return
+            }
+        }
+        ic.commitText(text, 1)
     }
 
     private fun cursor(name: String) {
@@ -46,7 +111,13 @@ class ErgoKeyService : InputMethodService() {
 
     private fun sendDownUp(code: Int) {
         val ic = currentInputConnection ?: return
-        ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
-        ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+        val flags = KeyEvent.FLAG_SOFT_KEYBOARD or KeyEvent.FLAG_KEEP_TOUCH_MODE
+        val t = System.currentTimeMillis()
+        ic.sendKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0, 0, -1, 0, flags))
+        ic.sendKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_UP, code, 0, 0, -1, 0, flags))
+    }
+
+    private companion object {
+        const val TAG = "ErgoKey"
     }
 }
