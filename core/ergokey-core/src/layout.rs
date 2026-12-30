@@ -44,7 +44,16 @@ pub const MAX_ISSUES: usize = 100;
 
 /// Characters that draw nothing or reorder what is drawn, so they could hide what a key types.
 fn is_hidden(c: char) -> bool {
+    // Spaces that look like a normal space, the Braille blank and the object replacement
+    // character draw as blanks; private-use characters can draw as nothing.
+    if (c != ' ' && c.is_whitespace())
+        || matches!(c, '\u{2800}' | '\u{FFFC}' | '\u{E000}'..='\u{F8FF}' | '\u{F0000}'..='\u{10FFFF}')
+    {
+        return true;
+    }
     matches!(c,
+        '\u{0600}'..='\u{0605}' | '\u{06DD}' | '\u{070F}' | '\u{08E2}' | '\u{110BD}' | '\u{110CD}'
+        | '\u{1BCA0}'..='\u{1BCA3}' | '\u{1D173}'..='\u{1D17A}' | '\u{13430}'..='\u{1343F}' |
             '\u{00AD}' | '\u{034F}' | '\u{061C}' | '\u{115F}' | '\u{1160}' | '\u{17B4}' | '\u{17B5}'
             | '\u{180B}'..='\u{180F}' | '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}'
             | '\u{2060}'..='\u{206F}' | '\u{3164}' | '\u{FE00}'..='\u{FE0F}' | '\u{FEFF}'
