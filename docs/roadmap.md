@@ -32,16 +32,16 @@ Order follows the **tracer bullet** idea: get a thin, real slice through every l
 - M2-7 Field awareness: password and no-learning fields *(done)*
 - M2-8 Security CI: manifest permission allowlist, pinned actions, `--locked`, `cargo audit` *(done; merged-APK check later)*
 - M2-9 Release build hygiene: `-PrustRelease`, path remapping, no cloud backup or device transfer *(done)*
-- M2-10 Switch layout (QWERTY / 12-key) from the settings screen and from the keyboard's globe key
+- M2-10 Switch layout (QWERTY / 12-key) from the settings screen and from the keyboard *(keyboard button done; settings screen pending)*
 
 ## M4. Swipe typing
 *Done when: word swipes on QWERTY and 12-key reach the recorded accuracy targets on the phone.*
-- M4-1 Lexicon (40k words with frequency; licence notices) and trie
-- M4-2 Gesture classifier (tap, dart, word stroke) with sensitivity mapping
-- M4-3 Direction match decoder in Rust, validated against the research numbers on recorded data
+- M4-1 Lexicon (40k words with frequency; licence notices) *(done; no trie: a linear scan with start and end distance tests, still to be timed on a phone in M4-4)*
+- M4-2 Gesture classifier (tap, dart, word stroke) with sensitivity mapping *(done; the stroke-time setting is not exposed yet)*
+- M4-3 Direction match decoder in Rust, validated against the research numbers on recorded data *(done on synthetic swipes: QWERTY 97% top-1 tidy, 93% sloppy; 12-key 92%; real recordings still to come)*
 - M4-4 Latency profile on a real phone; pruning and threading as needed
-- M4-5 Candidate chips, auto-space, backspace-deletes-word, hold for alternatives
-- M4-7 Auto-capitalisation (sentence start, after `. ! ?` and in fields that ask for it)
+- M4-5 Candidate chips, auto-space, backspace-deletes-word, hold for alternatives *(done except the hold-for-alternatives pie: the chips already offer the alternatives)*
+- M4-7 Auto-capitalisation (sentence start, after `. ! ?` and in fields that ask for it) *(done; uses the editor's own caps mode, so the keyboard reads no text)*
 - M4-8 Security tests: swipe and suggestions off in secure fields, nothing stored, no text in logs
 - M4-6 Record a real QWERTY session and evaluate (decision gate: lock constants)
 

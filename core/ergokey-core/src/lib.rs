@@ -2,7 +2,10 @@
 //!
 //! No module here may depend on Android or iOS APIs; all input is passed in.
 
+pub mod decoder;
+pub mod gesture;
 pub mod layout;
+pub mod lexicon;
 pub mod transform;
 
 /// Crate version, for diagnostics in the shells.

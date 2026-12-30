@@ -8,48 +8,162 @@ import android.view.View
 import android.view.inputmethod.EditorInfo
 import uniffi.ergokey_ffi.Engine
 import uniffi.ergokey_ffi.Output
+import uniffi.ergokey_ffi.Words
 import java.text.Normalizer
 
 /** The system keyboard. Decisions about touches live in the Rust core; this commits text. */
 class ErgoKeyService : InputMethodService() {
-    private var shift = false
+    private var shiftState = false
+    private var shift: Boolean
+        get() = shiftState
+        set(v) {
+            shiftState = v
+            view?.shifted = v
+        }
+    private var layoutFile = Prefs.LAYOUTS[0]
+    private var manualShift = false
+    private var lastCursor = -1 // where the cursor sat after the last swiped word, once the editor reports it
+
+    // The word the last swipe typed, so backspace and the candidate chips can replace it.
+    private var lastWord: String? = null
+    private var lastCandidates: List<String> = emptyList()
+    private var lastCapitalised = false
     private var field = FieldKind.SAFE
     private var view: KeyboardView? = null
 
+    private val words: Words? by lazy {
+        try {
+            Words(assets.open("en.txt").bufferedReader().use { it.readText() })
+        } catch (e: Exception) {
+            Log.e(TAG, "cannot load the word list", e)
+            null
+        }
+    }
+
     private fun loadEngine(name: String): Engine? = try {
-        Engine(assets.open(name).bufferedReader().use { it.readText() })
+        Engine(assets.open(name).bufferedReader().use { it.readText() }, words)
     } catch (e: Exception) {
         Log.e(TAG, "cannot load layout $name", e)
         null
     }
 
     override fun onCreateInputView(): View {
-        val engine = loadEngine("QWERTY.json") ?: error("bundled layout QWERTY.json is unusable")
-        return KeyboardView(this, engine, Prefs.screenWidthMm(this), ::onOutput).also {
+        layoutFile = Prefs.layoutFile(this)
+        val engine = loadEngine(layoutFile)
+            ?: loadEngine(Prefs.LAYOUTS[0].also { layoutFile = it; Prefs.setLayoutFile(this, it) })
+            ?: error("bundled layout QWERTY.json is unusable")
+        return KeyboardView(this, engine, Prefs.screenWidthMm(this), ::onOutput, ::onWord, ::pickCandidate, ::toggleLayout).also {
             it.secure = field.secure // the view is rebuilt on rotation, folding, theme change
+            it.strokesEnabled = field.wordFeatures
+            it.shifted = shift
+            it.toggleLabel = if (layoutFile == Prefs.LAYOUTS[0]) "12" else "Q"
             view = it
         }
     }
 
+    /** Switch between the bundled layouts and remember the choice. */
+    private fun toggleLayout() {
+        val next = Prefs.LAYOUTS[(Prefs.LAYOUTS.indexOf(layoutFile) + 1) % Prefs.LAYOUTS.size]
+        Prefs.setLayoutFile(this, next)
+        clearSwipe()
+        setInputView(onCreateInputView())
+    }
+
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        clearSwipe() // chips and the remembered word never carry into another field or a restart
         view?.setScreenWidthMm(Prefs.screenWidthMm(this))
         field = FieldKind.of(info)
         view?.secure = field.secure
+        view?.strokesEnabled = field.wordFeatures
         if (!restarting) {
             shift = false
+            clearSwipe()
             view?.resetLayer()
+            refreshShift()
+        }
+    }
+
+    override fun onFinishInputView(finishingInput: Boolean) {
+        super.onFinishInputView(finishingInput)
+        clearSwipe()
+    }
+
+    /** Anything that moves the cursor or selects text other than our own word commit ends the word memory. */
+    override fun onUpdateSelection(
+        oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int, candidatesStart: Int, candidatesEnd: Int,
+    ) {
+        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        if (lastWord == null) return
+        if (newSelStart != newSelEnd) {
+            clearSwipe()
+        } else if (lastCursor < 0) {
+            lastCursor = newSelStart
+        } else if (newSelStart != lastCursor) {
+            clearSwipe()
         }
     }
 
     override fun onFinishInput() {
         super.onFinishInput()
         field = FieldKind.SAFE // until the next field says otherwise
+        clearSwipe()
         view?.secure = true
+        view?.strokesEnabled = false
+    }
+
+    /** A swiped word: type the best candidate and a space, offer the others as chips. */
+    private fun onWord(candidates: List<String>) {
+        if (!field.wordFeatures || candidates.isEmpty()) return
+        commitWord(candidates, 0, shift)
+    }
+
+    private fun commitWord(candidates: List<String>, index: Int, capitalise: Boolean) {
+        val ic = currentInputConnection ?: return
+        var w = candidates[index]
+        if (capitalise) w = w.replaceFirstChar { it.uppercase() }
+        ic.commitText("$w ", 1)
+        lastWord = "$w "
+        lastCandidates = candidates
+        lastCapitalised = capitalise
+        lastCursor = -1
+        view?.setCandidates(candidates)
+        shift = false
+        manualShift = false
+        refreshShift()
+    }
+
+    /** A chip was tapped: swap the swiped word for that candidate. */
+    private fun pickCandidate(i: Int) {
+        val ic = currentInputConnection ?: return
+        val prev = lastWord ?: return
+        if (!field.wordFeatures || i !in lastCandidates.indices || !endsBeforeCursor(ic, prev)) return
+        ic.deleteSurroundingText(prev.length, 0)
+        commitWord(lastCandidates, i, lastCapitalised)
+    }
+
+    /** Whether the text just before the cursor is exactly `s` (only ever our own committed word). */
+    private fun endsBeforeCursor(ic: android.view.inputmethod.InputConnection, s: String) =
+        ic.getTextBeforeCursor(s.length, 0)?.toString() == s
+
+    private fun clearSwipe() {
+        lastWord = null
+        lastCandidates = emptyList()
+        lastCursor = -1
+        view?.setCandidates(emptyList())
+    }
+
+    /** Capitalise the next letter when the field asks for it (sentence start and so on). */
+    private fun refreshShift() {
+        if (manualShift) return // the user pressed shift: keep it until a letter is typed
+        val ic = currentInputConnection ?: return
+        val info = currentInputEditorInfo ?: return
+        shift = ic.getCursorCapsMode(info.inputType) != 0
     }
 
     private fun onOutput(out: Output) {
         val ic = currentInputConnection ?: return
+        if (out !is Output.Shift && out !is Output.Backspace) clearSwipe()
         when (out) {
             is Output.Text -> {
                 if (out.text == "\n") {
@@ -58,12 +172,20 @@ class ErgoKeyService : InputMethodService() {
                     val t = if (shift && out.text.length == 1) out.text.uppercase() else out.text
                     ic.commitText(t, 1)
                 }
-                if (shift) shift = false
+                shift = false
+                manualShift = false
+                refreshShift()
             }
             is Output.Accent -> accent(out.mark, out.text)
             is Output.Backspace -> backspace()
-            is Output.Shift -> shift = !shift
-            is Output.Cursor -> cursor(out.name)
+            is Output.Shift -> {
+                shift = !shift
+                manualShift = shift
+            }
+            is Output.Cursor -> {
+                cursor(out.name)
+                refreshShift()
+            }
             is Output.SwitchLayer, is Output.Nothing -> Unit
         }
     }
@@ -84,9 +206,21 @@ class ErgoKeyService : InputMethodService() {
     }
 
     private fun backspace() {
+        val ic = currentInputConnection ?: return
+        val prev = lastWord
+        if (prev != null && field.wordFeatures && endsBeforeCursor(ic, prev)) {
+            // Right after a swipe, backspace removes the whole word and its space, and restores shift.
+            ic.deleteSurroundingText(prev.length, 0)
+            val wasCapitalised = lastCapitalised
+            clearSwipe()
+            shift = wasCapitalised
+            return
+        }
+        clearSwipe()
         // A real delete key press: the editor deletes the selection, or one whole character
         // (emoji included). The keyboard never reads the selected text.
         sendDownUp(KeyEvent.KEYCODE_DEL)
+        refreshShift()
     }
 
     /** Combine the mark with a preceding letter if they form one character, else insert the mark's text. */

@@ -11,11 +11,22 @@ import android.view.inputmethod.EditorInfo
  * no recording either, but keys still light up.
  * Anything unknown is treated as secure.
  */
-data class FieldKind(val secure: Boolean, val incognito: Boolean) {
-    /** Swipe, suggestions and recording are allowed only when neither flag is set. */
-    val wordFeatures: Boolean get() = !secure && !incognito
+data class FieldKind(val secure: Boolean, val incognito: Boolean, val plainText: Boolean = true) {
+    /**
+     * Swipe, suggestions and recording are allowed only when neither flag is set, and the field
+     * takes ordinary prose (not an email address, web address, number or phone number, where an
+     * automatic space after a word would be wrong).
+     */
+    val wordFeatures: Boolean get() = !secure && !incognito && plainText
 
     companion object {
+        private val PROSE_EXCLUDED = intArrayOf(
+            InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
+            InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS,
+            InputType.TYPE_TEXT_VARIATION_URI,
+            InputType.TYPE_TEXT_VARIATION_FILTER,
+        )
+
         /** Used when there is no field, or the field is not known yet. */
         val SAFE = FieldKind(secure = true, incognito = true)
 
@@ -33,7 +44,8 @@ data class FieldKind(val secure: Boolean, val incognito: Boolean) {
             val noLearning = (info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0
             val noSuggestions = cls == InputType.TYPE_CLASS_TEXT &&
                 (info.inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) != 0
-            return FieldKind(secure = secure, incognito = secure || noLearning || noSuggestions)
+            val plainText = cls == InputType.TYPE_CLASS_TEXT && !PROSE_EXCLUDED.contains(variation)
+            return FieldKind(secure = secure, incognito = secure || noLearning || noSuggestions, plainText = plainText)
         }
     }
 }

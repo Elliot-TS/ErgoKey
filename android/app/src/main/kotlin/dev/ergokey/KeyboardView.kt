@@ -4,11 +4,14 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.RectF
 import android.util.SparseArray
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import uniffi.ergokey_ffi.Engine
+import uniffi.ergokey_ffi.Gesture
+import uniffi.ergokey_ffi.GestureOptions
 import uniffi.ergokey_ffi.KeyView
 import uniffi.ergokey_ffi.Output
 
@@ -27,8 +30,43 @@ class KeyboardView(
     private val engine: Engine,
     screenWidthMm: Float,
     private val emit: (Output) -> Unit,
+    private val emitWord: (List<String>) -> Unit,
+    private val onPickCandidate: (Int) -> Unit,
+    private val onToggleLayout: () -> Unit,
 ) : View(context) {
-    private class Press(val key: Int, val downX: Double, val downY: Double)
+    private class Press(val key: Int) {
+        val xs = ArrayList<Double>()
+        val ys = ArrayList<Double>()
+        val ts = ArrayList<Double>()
+    }
+
+    /** Letters are drawn as capitals while shift is on. */
+    var shifted = false
+        set(value) { field = value; invalidate() }
+
+    /** Text on the layout switch button at the top right. */
+    var toggleLabel = "12"
+        set(value) { field = value; invalidate() }
+
+    private var candidates: List<String> = emptyList()
+    private val chipRects = ArrayList<RectF>()
+    private var toggleRect = RectF()
+    private var bandPress = -2 // -2 none, -1 layout button, 0.. a chip
+    private var bandPointer = -1
+    private var bandWord: String? = null
+
+    /** Alternatives for the word just swiped; empty hides them. */
+    fun setCandidates(list: List<String>) {
+        candidates = list.take(5)
+        invalidate()
+    }
+
+    private val chipPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF2A3038.toInt() }
+    private val chipTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFE8EAED.toInt() }
+
+    /** Swiping words is allowed (off in password and no-learning fields). */
+    var strokesEnabled = false
+    private val maxSamples = 4000
 
     private var layer = "base"
     private val screenW = engine.screenMm()[0]
@@ -56,7 +94,8 @@ class KeyboardView(
 
     /** The view spans the layout's own bottom (y = 0) up to just above the highest key of any layer. */
     private val loMm = 0.0
-    private val hiMm = engine.yRangeMm()[1] + 2.0
+    private val bandMm = 8.0 // the strip above the keys: candidate chips and the layout button
+    private val hiMm = engine.yRangeMm()[1] + 2.0 + bandMm
 
     private var navInset = 0
 
@@ -107,9 +146,12 @@ class KeyboardView(
         keys().forEachIndexed { i, k ->
             val cx = toPxX(k.x)
             val cy = toPxY(k.y)
-            canvas.drawCircle(cx, cy, radius * 0.97f, if (!secure && i in pressed) pressedPaint else keyPaint)
-            canvas.drawText(k.label, cx, cy + textPaint.textSize / 3, textPaint)
+            val lit = (!secure && i in pressed) || (!secure && shifted && k.label == "\u21E7")
+            canvas.drawCircle(cx, cy, radius * 0.97f, if (lit) pressedPaint else keyPaint)
+            val label = if (shifted && k.label.length == 1) k.label.uppercase() else k.label
+            canvas.drawText(label, cx, cy + textPaint.textSize / 3, textPaint)
         }
+        drawBand(canvas)
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -117,33 +159,121 @@ class KeyboardView(
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 val i = e.actionIndex
+                if (e.getY(i) <= bandPx()) {
+                    if (bandPointer == -1) {
+                        bandPress = bandHit(e.getX(i), e.getY(i))
+                        bandWord = candidates.getOrNull(bandPress)
+                        bandPointer = e.getPointerId(i)
+                    }
+                    return true
+                }
                 val x = toMmX(e.getX(i))
                 val y = toMmY(e.getY(i))
                 val key = engine.hit(layer, x, y)
-                if (key >= 0) presses.put(e.getPointerId(i), Press(key, x, y))
+                if (key >= 0) {
+                    val p = Press(key)
+                    add(p, x, y, e.eventTime)
+                    presses.put(e.getPointerId(i), p)
+                }
                 invalidate()
+            }
+            MotionEvent.ACTION_MOVE -> {
+                for (i in 0 until e.pointerCount) {
+                    val p = presses.get(e.getPointerId(i)) ?: continue
+                    for (h in 0 until e.historySize) {
+                        add(p, toMmX(e.getHistoricalX(i, h)), toMmY(e.getHistoricalY(i, h)), e.getHistoricalEventTime(h))
+                    }
+                    add(p, toMmX(e.getX(i)), toMmY(e.getY(i)), e.eventTime)
+                }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
                 val i = e.actionIndex
                 val id = e.getPointerId(i)
+                if (id == bandPointer) {
+                    val hit = bandHit(e.getX(i), e.getY(i))
+                    if (hit == bandPress && hit != -2) {
+                        // The chip must still hold the word it held when the finger went down.
+                        if (hit == -1) onToggleLayout() else if (candidates.getOrNull(hit) == bandWord) onPickCandidate(hit)
+                    }
+                    bandPointer = -1
+                    bandPress = -2
+                    return true
+                }
                 val p = presses.get(id)
                 presses.remove(id)
                 if (p != null) {
-                    val out = engine.resolve(layer, p.key, toMmX(e.getX(i)) - p.downX, toMmY(e.getY(i)) - p.downY)
-                    if (out is Output.SwitchLayer) {
-                        presses.clear()
-                        layer = out.name
-                    } else {
-                        emit(out)
-                    }
+                    add(p, toMmX(e.getX(i)), toMmY(e.getY(i)), e.eventTime)
+                    finish(p)
                 }
                 invalidate()
             }
             MotionEvent.ACTION_CANCEL -> {
                 presses.clear()
+                bandPointer = -1
+                bandPress = -2
                 invalidate()
             }
         }
         return true
+    }
+
+    private fun add(p: Press, x: Double, y: Double, t: Long) {
+        if (p.xs.size >= maxSamples) {
+            // Keep the newest point as the last one, so the release position is never lost.
+            val n = p.xs.size - 1
+            p.xs[n] = x; p.ys[n] = y; p.ts[n] = t.toDouble()
+            return
+        }
+        p.xs.add(x); p.ys.add(y); p.ts.add(t.toDouble())
+    }
+
+    /** Hand the finished touch to the core and act on what it decided. */
+    private fun finish(p: Press) {
+        val options = GestureOptions(strokes = strokesEnabled, strokeMs = 200.0, maxWords = 5u)
+        when (val g = engine.gesture(layer, p.xs, p.ys, p.ts, options)) {
+            is Gesture.Nothing -> Unit
+            is Gesture.Word -> emitWord(g.candidates)
+            is Gesture.Key -> {
+                val out = g.output
+                if (out is Output.SwitchLayer) {
+                    presses.clear()
+                    layer = out.name
+                } else {
+                    emit(out)
+                }
+            }
+        }
+    }
+
+    private fun bandPx() = (bandMm * pxPerMm).toFloat()
+
+    /** Candidate chips on the left, the layout button on the right. */
+    private fun drawBand(canvas: Canvas) {
+        val h = bandPx()
+        val pad = h * 0.12f
+        chipTextPaint.textSize = h * 0.42f
+        chipTextPaint.textAlign = Paint.Align.CENTER
+        val bw = h * 1.3f
+        toggleRect = RectF(width - bw - pad, pad, width - pad, h - pad)
+        canvas.drawRoundRect(toggleRect, h / 4, h / 4, chipPaint)
+        canvas.drawText(toggleLabel, toggleRect.centerX(), toggleRect.centerY() + chipTextPaint.textSize / 3, chipTextPaint)
+        chipRects.clear()
+        var x = pad
+        for (c in if (secure) emptyList() else candidates) {
+            val w = chipTextPaint.measureText(c) + h * 0.7f
+            if (x + w > toggleRect.left - pad) break
+            val r = RectF(x, pad, x + w, h - pad)
+            chipRects.add(r)
+            canvas.drawRoundRect(r, h / 4, h / 4, chipPaint)
+            canvas.drawText(c, r.centerX(), r.centerY() + chipTextPaint.textSize / 3, chipTextPaint)
+            x += w + pad
+        }
+    }
+
+    /** Which band control is at a point: -1 layout button, 0.. a chip, -2 nothing. */
+    private fun bandHit(x: Float, y: Float): Int {
+        if (y > bandPx()) return -2
+        if (toggleRect.contains(x, y)) return -1
+        return chipRects.indexOfFirst { it.contains(x, y) }.let { if (it < 0) -2 else it }
     }
 }
