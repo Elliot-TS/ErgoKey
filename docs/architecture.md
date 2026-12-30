@@ -59,7 +59,7 @@ Consequences:
 - **Drawing and hit-testing** use `d`. Key radius = `s × keyDiameter / 2`.
 - **Dart angles** rotate with the keyboard: device angle = layout angle + θ.
 - **Decoding stays in the layout frame.** Each touch point is inverse-transformed, `r = R(−θ) · (d − t) / s`, before it reaches the gesture classifier or decoder. Neither needs to know about fit. Finger-motion thresholds measured in physical millimetres (dart threshold, stroke minimum) are divided by `s` when applied in the layout frame.
-- **Left hand:** mirror the layout (`x → screen.width − x`, angle `θ → 180° − θ`) and anchor to the bottom-left; the left hand has its own `(s, θ, t)`.
+- **Left hand:** mirror the layout (`x → screen.width − x`, angle `θ → 180° − θ`), anchor it to the bottom-left corner and put the device-frame origin there; the maths is unchanged, and the left hand has its own `(s, θ, t)`.
 - **Limits:** scale and offset are clamped so all keys remain on screen and key diameter stays ≥ a minimum physical size.
 
 Caveat: the Direction+ constants in the research (aim drift, flick length) were fitted at 10 mm keys on one phone and "were not designed to rescale". v1 does not use them.

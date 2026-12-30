@@ -46,9 +46,11 @@ fn anchor_conversion_round_trips() {
         width: 70.0,
         height: 155.0,
     };
-    let r = to_anchor(&s, 59.32, 78.67);
+    let r = to_anchor(&s, Hand::Right, 59.32, 78.67);
     assert!(r.0 <= 0.0);
-    assert!(close(from_anchor(&s, r), (59.32, 78.67)));
+    assert!(close(from_anchor(&s, Hand::Right, r), (59.32, 78.67)));
+    let l = to_anchor(&s, Hand::Left, 10.0, 20.0);
+    assert!(close(from_anchor(&s, Hand::Left, l), (10.0, 20.0)));
 }
 
 #[test]
@@ -98,4 +100,42 @@ fn clamping_limits_scale() {
     }
     .clamped();
     assert_eq!(t.scale, MAX_SCALE);
+}
+
+#[test]
+fn rotation_is_counter_clockwise_with_y_up() {
+    let t = Transform {
+        rotation_deg: 90.0,
+        ..Transform::default()
+    };
+    assert!(close(t.to_device((1.0, 0.0)), (0.0, 1.0)));
+}
+
+#[test]
+fn bad_scales_are_repaired() {
+    for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        let t = Transform {
+            scale: bad,
+            ..Transform::default()
+        }
+        .clamped();
+        assert_eq!(t.scale, 1.0);
+    }
+    let t = Transform::default().scaled_about((0.0, 0.0), 0.0);
+    assert_eq!(t.scale, 1.0);
+}
+
+#[test]
+fn angles_stay_in_range() {
+    let t = Transform {
+        rotation_deg: -1e-20,
+        ..Transform::default()
+    };
+    let a = t.angle_to_device(0.0);
+    assert!((0.0..360.0).contains(&a));
+    let t = Transform {
+        rotation_deg: 30.0,
+        ..Transform::default()
+    };
+    assert!((t.angle_to_device(-100.0) - 290.0).abs() < 1e-9);
 }

@@ -32,14 +32,33 @@ impl Default for Transform {
     }
 }
 
-/// Layout coordinates to anchor-frame coordinates.
-pub fn to_anchor(screen: &Screen, x: f64, y: f64) -> (f64, f64) {
-    (x - screen.width, y)
+/// Which thumb the keyboard is set up for.
+///
+/// Right-handed layouts are anchored to the bottom-right corner. Left-handed use
+/// mirrors the layout (`x -> screen.width - x`, angle `a -> 180 - a`, done by the
+/// layout module) and anchors it to the bottom-left corner, with the device frame
+/// origin there too. The transform maths is identical for both.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hand {
+    Right,
+    Left,
+}
+
+/// Layout coordinates to anchor-frame coordinates. For the left hand, pass the
+/// coordinates of the already mirrored layout.
+pub fn to_anchor(screen: &Screen, hand: Hand, x: f64, y: f64) -> (f64, f64) {
+    match hand {
+        Hand::Right => (x - screen.width, y),
+        Hand::Left => (x, y),
+    }
 }
 
 /// Anchor-frame coordinates back to layout coordinates.
-pub fn from_anchor(screen: &Screen, r: (f64, f64)) -> (f64, f64) {
-    (r.0 + screen.width, r.1)
+pub fn from_anchor(screen: &Screen, hand: Hand, r: (f64, f64)) -> (f64, f64) {
+    match hand {
+        Hand::Right => (r.0 + screen.width, r.1),
+        Hand::Left => r,
+    }
 }
 
 impl Transform {
@@ -64,7 +83,12 @@ impl Transform {
 
     /// A direction (degrees) in the layout frame as drawn on the device.
     pub fn angle_to_device(&self, deg: f64) -> f64 {
-        (deg + self.rotation_deg).rem_euclid(360.0)
+        let a = (deg + self.rotation_deg).rem_euclid(360.0);
+        if a >= 360.0 {
+            0.0
+        } else {
+            a
+        }
     }
 
     /// Length in device millimetres converted to layout millimetres.
@@ -72,9 +96,15 @@ impl Transform {
         mm / self.scale
     }
 
-    /// Clamp scale to the allowed range. Returns the corrected transform.
+    /// Clamp scale to the allowed range; a non-finite or non-positive scale
+    /// becomes 1. Offsets are not clamped here: that needs the screen and layout
+    /// size, which the shell supplies. Returns the corrected transform.
     pub fn clamped(mut self) -> Transform {
-        self.scale = self.scale.clamp(MIN_SCALE, MAX_SCALE);
+        self.scale = if self.scale.is_finite() && self.scale > 0.0 {
+            self.scale.clamp(MIN_SCALE, MAX_SCALE)
+        } else {
+            1.0
+        };
         self
     }
 
@@ -100,6 +130,7 @@ impl Transform {
         let before = self.to_device(p);
         let mut t = *self;
         t.scale = scale;
+        t = t.clamped();
         let after = t.to_device(p);
         t.offset = (
             t.offset.0 + before.0 - after.0,
