@@ -13,5 +13,6 @@ Short notes capturing a decision, why, and what would make us reconsider. They e
 | [0007](0007-imports-are-sanitised-and-recordings-stay-local.md) | Imports are sanitised; recordings stay out of git |
 | [0008](0008-the-app-never-records-swipes.md) | The app never records swipes |
 | [0009](0009-geometry-mapping-and-settings-are-separate.md) | Geometry, mapping and settings are separate things |
+| [0010](0010-nothing-above-the-keyboard-fans-instead.md) | Nothing above the keyboard; fans instead |
 
 Template: Context · Decision · Consequences · Revisit when.

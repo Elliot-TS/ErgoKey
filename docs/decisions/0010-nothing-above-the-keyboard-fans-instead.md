@@ -1,0 +1,33 @@
+# 0010. Nothing above the keyboard; fans instead
+
+## Context
+A one-thumb keyboard with real-millimetre keys is already tall (the QWERTY layout is about 100 mm high). The first version put a strip above the keys with suggestion chips and a layout-switch button, which made the keyboard window taller still and covered more of the app behind it.
+
+## Decision
+The keyboard window is the keys and a thin margin (1.5 mm), nothing more. Anything that used to live above the keys opens on demand as a **fan**: a partial pie drawn over the keys, on the side away from the thumb's anchor corner (the part of the screen the hand does not cover), turned further if the screen edge is in the way.
+
+- A fan is chosen by direction and lifted off: move toward an item, lift to choose it. Lifting without moving chooses the default (the best word), or nothing for the menu.
+- Items sit on one or two arcs. Neighbouring items alternate between two radii so long words do not collide. A second ring opens beyond an item that has children: out and then sideways picks a child, out alone picks the item.
+- Sizes are real millimetres, not pixels.
+
+Two fans exist now:
+
+1. **Suggestion fan.** Pause at the end of a word swipe (about 380 ms; adjustable). The best words appear, best in the middle, each with its capitalised and upper-case forms as the second ring. Lift in place for the best word. Only in fields that allow word features; never in password or no-learning fields.
+2. **Menu fan.** Hold a space key (a key whose tap types one space). It offers the last swipe's alternatives (word fields only), **Keyboard** (a second ring with the available keyboards), **Fit** and **Settings**. This replaces the layout button.
+
+## Ideas, in the order I would build them
+- A quick dart on space right after a swipe cycles to the next word with no fan at all (for people who learn the alternatives).
+- Hold a letter for its accents; hold shift for case (caps lock, lower); hold backspace for delete word or sentence; hold enter for the field's actions. All reuse the same fan.
+- Recent keyboards first, and the last choice under the thumb for a one-motion switch.
+- After a user has used a fan many times, skip drawing it when the finger has already moved toward an item (expert flicks), keeping the haptic ticks.
+- A tick of haptics as the finger crosses into each wedge (done now), and a different one for the second ring.
+- A per-keyboard choice of which key opens the menu, once keyboards carry that in the mapping (decision 0009).
+
+## Consequences
+- The keyboard is as short as the layout and the user's fit allow; the window never grows because of suggestions.
+- The fan covers keys while it is open. That is acceptable because the finger is busy with it and it closes on lift.
+- The geometry is plain code with no Android types (`Fan`, `FanGeometry`), unit tested.
+- A user who never pauses or holds never sees any of it.
+
+## Revisit when
+Testing on phones shows the hold or pause time collides with normal typing, or the fan is hard to read on small phones.

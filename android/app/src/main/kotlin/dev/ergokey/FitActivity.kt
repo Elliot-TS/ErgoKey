@@ -33,7 +33,14 @@ class FitActivity : Activity() {
             finish()
             return
         }
-        keyboard = KeyboardView(this, engine, Prefs.screenWidthMm(this), {}, {}, {}, {}).also {
+        keyboard = KeyboardView(this, engine, Prefs.screenWidthMm(this), {}, {}, object : MenuHost {
+            override fun keyboards() = emptyList<Pair<String, String>>()
+            override fun currentKeyboard() = ""
+            override fun chooseKeyboard(file: String) = Unit
+            override fun openSettings() = Unit
+            override fun openFit() = Unit
+            override fun chooseWord(i: Int) = Unit
+        }).also {
             it.fitMode = true
             it.leftHanded = left
             it.showHints = Prefs.hints(this)

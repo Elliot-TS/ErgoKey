@@ -61,6 +61,16 @@ object Prefs {
     }
     fun theme(context: Context): Theme = Themes.resolve(context, themeId(context))
 
+    /** Open the suggestion fan when a word swipe pauses at its end. */
+    fun fanSuggestions(context: Context) = prefs(context).getBoolean("fan_suggestions", true)
+    fun setFanSuggestions(context: Context, v: Boolean) = prefs(context).edit().putBoolean("fan_suggestions", v).apply()
+
+    const val MIN_HOLD_MS = 250
+    const val MAX_HOLD_MS = 800
+    /** How long a pause or hold lasts before a fan opens. */
+    fun holdMs(context: Context) = prefs(context).getInt("hold_ms", 380).coerceIn(MIN_HOLD_MS, MAX_HOLD_MS)
+    fun setHoldMs(context: Context, v: Int) = prefs(context).edit().putInt("hold_ms", v.coerceIn(MIN_HOLD_MS, MAX_HOLD_MS)).apply()
+
     fun leftHanded(context: Context) = prefs(context).getBoolean("left_handed", false)
     fun setLeftHanded(context: Context, v: Boolean) = prefs(context).edit().putBoolean("left_handed", v).apply()
 

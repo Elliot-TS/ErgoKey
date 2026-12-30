@@ -98,6 +98,7 @@ class MainActivity : Activity() {
         root.addView(check("Show dart characters on the keys", Prefs.hints(this)) { Prefs.setHints(this, it) }, LinearLayout.LayoutParams(match, wrap))
         root.addView(check("Show what a dart will type", Prefs.preview(this)) { Prefs.setPreview(this, it) }, LinearLayout.LayoutParams(match, wrap))
         root.addView(check("Show the swipe trail", Prefs.trail(this)) { Prefs.setTrail(this, it) }, LinearLayout.LayoutParams(match, wrap))
+        root.addView(check("Pause at the end of a swipe to see other words", Prefs.fanSuggestions(this)) { Prefs.setFanSuggestions(this, it) }, LinearLayout.LayoutParams(match, wrap))
 
         val speed = TextView(this).apply { setPadding(pad, pad, pad, 0) }
         fun speedText(ms: Int) { speed.text = "A slow straight move counts as a word swipe after $ms ms (flick quicker than this)" }
