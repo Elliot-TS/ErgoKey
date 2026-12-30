@@ -33,6 +33,14 @@ class ErgoKeyService : InputMethodService() {
     private var lastCapitalised = false
     private var lastLead = ""
     private var dictionaryStamp = 0L
+
+    // Learning a word: armed when a swipe is deleted, it follows the letters typed next (in memory only) and, when
+    // the word ends, offers to keep it if neither the word list nor the dictionary has it. Never in fields that
+    // block word features, and it gives up after a while or on anything but typing.
+    private var learnArmedAt = 0L
+    private val learnBuf = StringBuilder()
+    private val learning get() = learnArmedAt != 0L
+    private var learnSkip = 0
     private var lastShiftBefore = false
     private var field = FieldKind.SAFE
     private var view: KeyboardView? = null
@@ -100,6 +108,8 @@ class ErgoKeyService : InputMethodService() {
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         clearSwipe() // candidates and the remembered word never carry into another field or a restart
+        stopLearning()
+        view?.hideNotice()
         selecting = info != null && info.initialSelStart != info.initialSelEnd
         field = FieldKind.of(info)
         val stamp = PersonalDictionary.stamp(this)
@@ -128,6 +138,8 @@ class ErgoKeyService : InputMethodService() {
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
         clearSwipe()
+        stopLearning()
+        view?.hideNotice()
     }
 
     /** Anything that moves the cursor or selects text other than our own word commit ends the word memory. */
@@ -136,6 +148,10 @@ class ErgoKeyService : InputMethodService() {
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
         selecting = newSelStart != newSelEnd
+        if (learning) {
+            // The cursor jumping or a selection means the person moved elsewhere: stop following their typing.
+            if (learnSkip > 0) learnSkip-- else if (selecting || Math.abs(newSelStart - oldSelStart) > 1) stopLearning()
+        }
         if (lastWord == null) return
         if (newSelStart != newSelEnd) {
             clearSwipe()
@@ -150,6 +166,7 @@ class ErgoKeyService : InputMethodService() {
         super.onFinishInput()
         field = FieldKind.SAFE // until the next field says otherwise
         clearSwipe()
+        stopLearning()
         view?.secure = true
         view?.strokesEnabled = false
     }
@@ -160,6 +177,7 @@ class ErgoKeyService : InputMethodService() {
      */
     private fun onWord(candidates: List<String>) {
         if (!field.wordFeatures || candidates.isEmpty()) return
+        stopLearning()
         val ic = currentInputConnection ?: return
         val before = shift
         // One batch, so the editor reports a single cursor change for the space and the word.
@@ -246,6 +264,48 @@ class ErgoKeyService : InputMethodService() {
     private fun endsBeforeCursor(ic: android.view.inputmethod.InputConnection, s: String) =
         ic.getTextBeforeCursor(s.length, 0)?.toString() == s
 
+    private fun stopLearning() {
+        learnArmedAt = 0L
+        learnSkip = 0
+        learnBuf.setLength(0)
+    }
+
+    /** Follows what is typed after a deleted swipe. Called before the output is carried out. */
+    private fun learn(out: Output) {
+        if (!learning) return
+        if (!field.wordFeatures || !Prefs.learnWords(this) || System.currentTimeMillis() - learnArmedAt > LEARN_WINDOW_MS) return stopLearning()
+        when (out) {
+            is Output.Shift -> Unit
+            is Output.Backspace -> if (learnBuf.isNotEmpty()) learnBuf.setLength(learnBuf.length - 1) else stopLearning()
+            is Output.Text -> {
+                val t = out.text
+                val c = t.singleOrNull()
+                if (c != null && c.code < 128 && (c.isLetter() || (c == '\'' && learnBuf.isNotEmpty()))) {
+                    if (learnBuf.length >= 32) stopLearning() else learnBuf.append(c.lowercaseChar())
+                } else if (c != null && c.code < 128 && !c.isLetterOrDigit()) {
+                    // A space, punctuation or newline ends the word.
+                    val word = learnBuf.toString().trimEnd('\'')
+                    stopLearning()
+                    keepWord(word)
+                } else {
+                    stopLearning() // a digit, an accented letter or a longer text: not a plain word
+                }
+            }
+            else -> stopLearning()
+        }
+    }
+
+    private fun keepWord(word: String) {
+        val w = words ?: return
+        if (word.length < 2 || !w.canKeep(word) || w.knows(word)) return
+        if (!PersonalDictionary.add(this, w, word)) return
+        dictionaryStamp = PersonalDictionary.stamp(this)
+        view?.showNotice("\u201C$word\u201D added") {
+            PersonalDictionary.remove(this, w, word)
+            dictionaryStamp = PersonalDictionary.stamp(this)
+        }
+    }
+
     private fun clearSwipe() {
         lastWord = null
         lastCandidates = emptyList()
@@ -271,6 +331,7 @@ class ErgoKeyService : InputMethodService() {
 
     private fun onOutput(out: Output) {
         val ic = currentInputConnection ?: return
+        learn(out)
         if (out !is Output.Shift && out !is Output.Backspace && out !is Output.DeleteWord) clearSwipe()
         when (out) {
             is Output.Text -> {
@@ -329,6 +390,11 @@ class ErgoKeyService : InputMethodService() {
             ic.deleteSurroundingText(prev.length, 0)
             val before = lastShiftBefore
             clearSwipe()
+            stopLearning()
+            if (Prefs.learnWords(this)) {
+                learnArmedAt = System.currentTimeMillis()
+                learnSkip = 1 // the editor's report of this very deletion
+            }
             shift = before || capsLock
             return
         }
@@ -486,6 +552,7 @@ class ErgoKeyService : InputMethodService() {
         /** How much text before the cursor delete-word looks at, in characters. */
         const val MAX_WORD_SCAN = 64
         /** After these, a swiped word follows directly (opening brackets and quotes, joiners). */
+        const val LEARN_WINDOW_MS = 30_000L
         const val SENTENCE_END = ".!?"
         const val NO_SPACE_AFTER = "([{\u201C\u2018\u00BF\u00A1/\\-@#$"
     }

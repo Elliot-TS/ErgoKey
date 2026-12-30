@@ -8,6 +8,8 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.view.HapticFeedbackConstants
 import android.graphics.RectF
+import android.text.TextPaint
+import android.text.TextUtils
 import android.util.SparseArray
 import android.view.MotionEvent
 import android.view.View
@@ -137,7 +139,7 @@ class KeyboardView(
     var strokesEnabled = false
         set(value) { if (field && !value) abortInteraction(); field = value }
     private val maxSamples = 4000
-    private companion object { const val MAX_HEIGHT_MM = 150.0 }
+    private companion object { const val MAX_HEIGHT_MM = 150.0; const val NOTICE_MS = 5000L }
 
     private var layer = "base"
     private var screenMm = screenWidthMm
@@ -277,11 +279,13 @@ class KeyboardView(
         drawTrail(canvas)
         drawPreview(canvas)
         drawFan(canvas)
+        drawNotice(canvas)
     }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (fitMode) return fitTouch(e)
+        if (noticeTouch(e)) return true
         if (fan != null) return fanTouch(e)
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
@@ -436,9 +440,80 @@ class KeyboardView(
         invalidate()
     }
 
+    // ---- A small notice at the top (a word added to the dictionary); tapping it undoes. ----
+
+    private var notice: String? = null
+    private var noticeUndo: (() -> Unit)? = null
+    private val noticeRect = RectF()
+    private var noticeDown = false
+    private val noticeHide = Runnable { hideNotice() }
+
+    /** Shows [text] for a few seconds at the top of the keyboard; a tap on it runs [undo] and hides it. */
+    fun showNotice(text: String, undo: () -> Unit) {
+        notice = text; noticeUndo = undo; noticeDown = false
+        removeCallbacks(noticeHide); postDelayed(noticeHide, NOTICE_MS)
+        announceForAccessibility("$text. Tap to undo.")
+        invalidate()
+    }
+
+    fun hideNotice() {
+        removeCallbacks(noticeHide)
+        notice = null; noticeUndo = null; noticeDown = false
+        invalidate()
+    }
+
+    private fun drawNotice(canvas: Canvas) {
+        val text = notice ?: return
+        val d = resources.displayMetrics.density
+        chipTextPaint.textSize = 14f * d
+        chipTextPaint.textAlign = Paint.Align.CENTER
+        val full = "$text \u00B7 tap to undo"
+        val h = 36f * d
+        val top = 4f * d
+        // Sit in the empty corner on the side away from the thumb, never over a key: only as wide as the gap
+        // before the first key that reaches into this band.
+        val radius = (diameter() / 2 * pxPerMm * eff.scale).toFloat()
+        var left = 4f * d
+        var right = width - 4f * d
+        for (k in keys()) {
+            val cx = toPxX(k.x, k.y)
+            val cy = toPxY(k.x, k.y)
+            if (cy + radius < top || cy - radius > top + h) continue
+            if (leftHanded) left = maxOf(left, cx + radius + 6f * d) else right = minOf(right, cx - radius - 6f * d)
+        }
+        val avail = maxOf(right - left, 0f)
+        val w = minOf(avail, chipTextPaint.measureText(full) + 28f * d).coerceAtLeast(minOf(avail, 76f * d))
+        if (w < 40f * d) { noticeRect.setEmpty(); return }
+        if (leftHanded) noticeRect.set(right - w, top, right, top + h) else noticeRect.set(left, top, left + w, top + h)
+        canvas.drawRoundRect(noticeRect, h / 2, h / 2, chipPaint)
+        val s = if (chipTextPaint.measureText(full) > w - 20f * d) TextUtils.ellipsize(full, TextPaint(chipTextPaint), w - 20f * d, TextUtils.TruncateAt.END).toString() else full
+        canvas.drawText(s, noticeRect.centerX(), noticeRect.centerY() + chipTextPaint.textSize / 3, chipTextPaint)
+    }
+
+    /** A touch that starts on the notice belongs to it; any other touch dismisses it and types as usual. */
+    private fun noticeTouch(e: MotionEvent): Boolean {
+        if (notice == null || noticeRect.isEmpty) return false
+        val slop = 8 * resources.displayMetrics.density
+        val inside = e.x >= noticeRect.left - slop && e.x <= noticeRect.right + slop && e.y >= noticeRect.top - slop && e.y <= noticeRect.bottom + slop
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) {
+            if (inside) { noticeDown = true; return true }
+            hideNotice()
+            return false
+        }
+        if (!noticeDown) return false
+        if (e.actionMasked == MotionEvent.ACTION_UP) {
+            val undo = noticeUndo
+            hideNotice()
+            if (inside) undo?.invoke()
+        } else if (e.actionMasked == MotionEvent.ACTION_CANCEL) {
+            noticeDown = false
+        }
+        return true
+    }
+
     /** Drop every touch, timer and fan, e.g. when the field, layer or hand changes under the finger. */
     private fun abortInteraction() {
-        cancelHold(); presses.clear(); closeFan()
+        cancelHold(); presses.clear(); closeFan(); hideNotice()
     }
 
     override fun onDetachedFromWindow() {

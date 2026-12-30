@@ -114,6 +114,10 @@ object Prefs {
     fun doubleSpacePeriod(context: Context) = prefs(context).getBoolean("double_space_period", true)
     fun setDoubleSpacePeriod(context: Context, v: Boolean) = prefs(context).edit().putBoolean("double_space_period", v).apply()
 
+    /** Learn a word for the personal dictionary when a swipe is replaced by a typed word. */
+    fun learnWords(context: Context) = prefs(context).getBoolean("learn_words", true)
+    fun setLearnWords(context: Context, v: Boolean) = prefs(context).edit().putBoolean("learn_words", v).apply()
+
     /** The two-spaces-after-a-sentence convention. */
     fun twoSpaces(context: Context) = prefs(context).getBoolean("two_spaces", false)
     fun setTwoSpaces(context: Context, v: Boolean) = prefs(context).edit().putBoolean("two_spaces", v).apply()
