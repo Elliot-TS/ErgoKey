@@ -11,7 +11,7 @@ Issues in the code now
 ErgoKeyService.onStartInputView never checks the field type, and KeyboardView lines 88–93 light up every pressed key. A screen recording or cast could therefore reveal a password.
 The roadmap makes this worse. Swiping, suggestions and recording arrive in M4, but password detection is M5-3. For that stretch the app would break ADR 0005.
 Fix: move M5-3 ahead of M4. Detect all the password types (text, web, visible and number), and turn off highlights, swiping, suggestions and recording there.
-Also honour IME_FLAG_NO_PERSONALIZED_LEARNING, which apps set when they don't want a keyboard learning from a field. developer.android.com
+Also honour IME_FLAG_NO_PERSONALIZED_LEARNING, which apps set when they don't want a keyboard learning from a field.
 
 2. Only debug builds exist (low now, fix before sharing)
 
@@ -39,7 +39,7 @@ The scan found no known vulnerabilities, only one unmaintained crate (basic-toml
 
 6. Phone-to-phone transfer isn't blocked (low, nothing stored yet)
 
-allowBackup="false" is set, but from Android 12 it stops only cloud and ADB backups, not direct device migration. developer.android.com
+allowBackup="false" is set, but from Android 12 it stops only cloud and ADB backups, not direct device migration.
 Fix: add dataExtractionRules before you store settings or recordings.
 Fix before layout import (M2-4)
 
@@ -54,12 +54,12 @@ Deep nesting, oversized numbers	Rejected cleanly
 The hidden text matters most, because a newline could run a command in a terminal app. Limit file size, key count, coordinates and label length. Stop after a set number of errors, and list any multi-character output in the import report.
 
 Things that are public
-Your email: every commit shows your believershome.com address. GitHub's no-reply address would hide it in future commits.
+The author's work email address was in every commit. Future commits use GitHub's no-reply address (done).
 Swipe recordings: M0-4 plans to put real ones in testdata/. They capture how you move and possibly what you typed, and git history is hard to erase. I'd ignore that folder by default.
 What checked out
 The keyboard service is protected so only Android can connect to it.
 There are no secrets in the git history, and no hidden characters or scripts in the files.
-The Gradle wrapper and download hash match the official 9.7.1 checksums. gradle.org
+The Gradle wrapper and download hash match the official 9.7.1 checksums.
 JNA, the only direct Android dependency, requests no permissions.
 Two SVGs contain embedded metadata, but it only says that Claude provided the file.
 

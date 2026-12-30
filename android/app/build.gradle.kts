@@ -1,4 +1,6 @@
 import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.attribute.PosixFilePermissions
 
 plugins {
     id("com.android.application")
@@ -32,14 +34,27 @@ val coreSources = fileTree(coreDir) {
 
 // Macros embed the crate's directory in the compiled library, which --remap-path-prefix cannot
 // change. Build through a neutral symlink so the shipped library holds no user or folder names.
-val neutralRoot: File = run {
-    val link = File(System.getProperty("java.io.tmpdir"), "ergokey-src-" + Integer.toHexString(repoRoot.absolutePath.hashCode()))
-    val target = repoRoot.canonicalFile.toPath()
-    if (!Files.isSymbolicLink(link.toPath()) || Files.readSymbolicLink(link.toPath()) != target) {
-        Files.deleteIfExists(link.toPath())
-        Files.createSymbolicLink(link.toPath(), target)
+// The link lives in a private (0700) directory that must belong to the current user, so another
+// local user cannot pre-create the path and redirect the build.
+val neutralRoot = File("/tmp/ergokey-build/" + repoRoot.canonicalPath.hashCode().toUInt().toString(16))
+fun ensureNeutralRoot() {
+    val dir = neutralRoot.parentFile.toPath()
+    if (!Files.exists(dir, LinkOption.NOFOLLOW_LINKS)) {
+        Files.createDirectories(dir.parent)
+        Files.createDirectory(dir, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")))
     }
-    link
+    if (Files.isSymbolicLink(dir) || !Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS) ||
+        Files.getOwner(dir) != Files.getOwner(File(System.getProperty("user.home")).toPath())
+    ) throw GradleException("$dir must be a real directory owned by you; remove it and rebuild")
+    val link = neutralRoot.toPath()
+    val target = repoRoot.canonicalFile.toPath()
+    if (Files.isSymbolicLink(link)) {
+        if (Files.readSymbolicLink(link) == target) return
+        Files.delete(link)
+    } else if (Files.exists(link, LinkOption.NOFOLLOW_LINKS)) {
+        throw GradleException("$link exists and is not a link; remove it and rebuild")
+    }
+    Files.createSymbolicLink(link, target)
 }
 
 // Build the Rust core for Android, then generate the Kotlin bindings from the host build.
@@ -47,6 +62,8 @@ val cargoNdk = tasks.register<Exec>("cargoNdk") {
     inputs.files(coreSources)
     outputs.dir(jniLibsOut)
     workingDir = File(neutralRoot, "core")
+    inputs.property("rustRelease", providers.gradleProperty("rustRelease").isPresent)
+    doFirst { ensureNeutralRoot() }
     environment("ANDROID_NDK_HOME", ndkDir)
     // Compiled libraries embed source paths; strip the home folder (it can contain a user name).
     val home = System.getProperty("user.home")

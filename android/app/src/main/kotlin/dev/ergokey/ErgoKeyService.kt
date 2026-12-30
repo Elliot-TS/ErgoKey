@@ -13,7 +13,7 @@ import java.text.Normalizer
 /** The system keyboard. Decisions about touches live in the Rust core; this commits text. */
 class ErgoKeyService : InputMethodService() {
     private var shift = false
-    private var field = FieldKind.DEFAULT
+    private var field = FieldKind.SAFE
     private var view: KeyboardView? = null
 
     private fun loadEngine(name: String): Engine? = try {
@@ -25,7 +25,10 @@ class ErgoKeyService : InputMethodService() {
 
     override fun onCreateInputView(): View {
         val engine = loadEngine("QWERTY.json") ?: error("bundled layout QWERTY.json is unusable")
-        return KeyboardView(this, engine, Prefs.screenWidthMm(this), ::onOutput).also { view = it }
+        return KeyboardView(this, engine, Prefs.screenWidthMm(this), ::onOutput).also {
+            it.secure = field.secure // the view is rebuilt on rotation, folding, theme change
+            view = it
+        }
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
@@ -37,6 +40,12 @@ class ErgoKeyService : InputMethodService() {
             shift = false
             view?.resetLayer()
         }
+    }
+
+    override fun onFinishInput() {
+        super.onFinishInput()
+        field = FieldKind.SAFE // until the next field says otherwise
+        view?.secure = true
     }
 
     private fun onOutput(out: Output) {

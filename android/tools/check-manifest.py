@@ -11,7 +11,7 @@ ALLOWED = {"android.permission.VIBRATE"}  # haptics (M2-6); nothing else
 root = ET.parse(sys.argv[1]).getroot()
 bad = []
 removed = set()
-for el in root.iter("uses-permission"):
+for el in list(root.iter("uses-permission")) + list(root.iter("uses-permission-sdk-23")):
     name = el.get(ANDROID + "name")
     if el.get(TOOLS + "node") == "remove":
         removed.add(name)
@@ -20,6 +20,10 @@ for el in root.iter("uses-permission"):
 if "android.permission.INTERNET" not in removed:
     bad.append("INTERNET is not removed with tools:node=\"remove\"")
 app = root.find("application")
+if app is None:
+    sys.exit("manifest check failed: no <application>")
+if app.get(ANDROID + "usesCleartextTraffic") == "true":
+    bad.append("cleartext traffic must stay off")
 if app.get(ANDROID + "allowBackup") != "false":
     bad.append("allowBackup must be false")
 if app.get(ANDROID + "dataExtractionRules") is None:
