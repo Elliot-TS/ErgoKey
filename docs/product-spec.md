@@ -1,0 +1,144 @@
+# Product spec: ErgoKey v1
+
+## 1. Goal
+
+A system keyboard for fast, comfortable one-thumb typing on a curved key grid, with dart keys and swipe typing. A beginner installs it, types on QWERTY and is comfortable in minutes. A power user imports layouts designed in the layout-designer artifact.
+
+**Platforms.** Android first (tested on a real phone). iOS later; the core must not block it. See [architecture](architecture.md).
+
+**Out of scope for v1** (see [roadmap](roadmap.md) for later):
+- In-app layout editor, character mapping editor, shape editing. Layouts and mappings come from the designer artifact, imported as JSON.
+- On-device learning of the user's typing style.
+- Context language model, emoji, clipboard, voice, themes beyond light/dark/system, languages other than English.
+- Cloud anything. The app requests no network permission in v1.
+
+## 2. Users
+
+| User | Needs |
+|---|---|
+| **Beginner** | Install, enable, type. Few choices, safe defaults, nothing to break. |
+| **Tinkerer** | Hand, size, sensitivity, swipe on/off. |
+| **Power user** | Imports custom layouts, shares them, exports settings. |
+
+## 3. First run
+
+Goal: from install to typing with no dead ends.
+
+1. **Welcome.** One sentence on what ErgoKey is, one button.
+2. **Enable.** Explain what is about to happen, then open the system input-method list. Detect when ErgoKey is enabled and move on automatically.
+3. **Select.** Prompt to switch to ErgoKey (system picker). Detect when it is the active method.
+4. **Try it.** Land on the settings screen with the preview text box focused, so the keyboard is already up.
+5. **Offer the tutorial** (skippable, reachable later): tap, dart, swipe. See §7.
+
+If the user quits mid-way, reopening the app resumes at the first incomplete step. Each step says what is wrong in plain words if detection fails (e.g. "ErgoKey is installed but not turned on").
+
+**Privacy notice.** Android warns that any keyboard can see what is typed. Our screen states plainly: no network access, nothing is stored or sent. Password fields never get suggestions or swipe learning.
+
+## 4. Settings screen
+
+Top to bottom:
+
+1. **Preview text box.** Tapping raises the real keyboard so every change can be felt at once.
+2. **Current layout card.** Name, small picture, "Change" opens the layout list (§6).
+3. **Common settings.**
+
+   | Setting | Values | Default |
+   |---|---|---|
+   | Appearance | Light / Dark / System | System |
+   | Swipe typing | On / Off | On |
+   | Hand | Right / Left | Right |
+   | Sensitivity | one slider, "easy ↔ strict" | middle |
+   | Dart hints on keys | On / Off | On |
+   | Haptic feedback | On / Off | On |
+   | Auto-space after a swiped word | On / Off | On |
+   | Auto-capitalise | On / Off | On |
+   | Word suggestions (5 chips) | On / Off | On |
+
+4. **Adjust fit** button → fit screen (§5).
+5. **Layouts** button → layout management (§6).
+6. **Advanced** (collapsed): the three raw sensitivity values, reset all settings, about and licences.
+
+Every control has a reset-to-default. "Reset all" asks for confirmation.
+
+### Sensitivity
+
+One slider drives three values that the research found interact. Defaults come from the [swipe research](research/swipe-typing/swipe-typing-dart-layouts.md); the end points are to be tuned on a device.
+
+| Value | Meaning | Default |
+|---|---|---|
+| Dart threshold | finger travel at which a tap becomes a dart | 3 mm |
+| Stroke time | a gesture longer than this, or not straight, is a word stroke, not a dart | 200 ms |
+| Stroke minimum | smallest travel counted as a word stroke | 4 mm |
+
+"Strict" means a bigger threshold and shorter stroke time (fewer accidental darts). "Easy" means the reverse. Raw values are editable under Advanced. Sensitivity is global, not per layout.
+
+## 5. Adjust fit
+
+Full-screen view that draws the keyboard in the app (not the real IME) so it can be dragged.
+
+- **Scale** (pinch or slider), **position** (drag), **rotation** (twist or slider).
+- Rotation pivots on the **bottom-right corner** by default (the layout's anchor). A toggle rotates about the **keyboard centre** instead; this only changes how the offset is recomputed, not what is stored.
+- Live preview of key size in real millimetres; sanity limits prevent keys leaving the screen or shrinking below a usable size.
+- **Reset** and **Done**.
+- Stored **per hand** (right and left have separate fits), because mirroring a right-hand fit does not suit the other thumb. Later, possibly per orientation.
+
+The layout file is never modified; fit lives in settings. Maths: [architecture §4](architecture.md#4-fit-transform).
+
+## 6. Layouts
+
+- **Bundled presets** (read-only): QWERTY, 12-key dart.
+- **Saved layouts:** the list shows name and picture. Actions: select, rename, duplicate, delete, export JSON. Presets cannot be edited or deleted; "duplicate" makes an editable-name copy.
+- **Import** from a `thumb-keyboard` v1 JSON file (file picker) or pasted text. Import **validates before saving** and shows a plain report:
+  - **Errors (refuse):** malformed JSON, wrong format/version, missing fields, duplicate or overlapping keys, unknown action names, key centres outside the allowed area.
+  - **Warnings (allow, flag):** two dart directions on a key less than 30° apart, keys partly off a typical screen, no space or backspace reachable, letters of the alphabet unreachable.
+- The active layout and the saved list persist across restarts.
+- Switching layout keeps the user's fit settings.
+
+## 7. Tutorial and practice
+
+Skippable; reachable from settings. For QWERTY: tap and swipe. For dart layouts: tap, then dart (target prompts: "flick down-left on **e** to type **w**"), then swipe a word. Practice area shows the same preview bubbles as the real keyboard. Content is generated from the active layout so it stays correct for imports.
+
+## 8. The keyboard itself
+
+### Input
+- A touch is tied to the nearest key centre within 0.575 × key diameter of the touch-down point; otherwise ignored.
+- Gestures are classified **on release**:
+  - no movement beyond the dart threshold → **tap**;
+  - a key with darts and short, straight movement → **dart** (the swipe whose angle is nearest the direction of travel; an empty slot types nothing);
+  - travel ≥ stroke minimum that is not straight, or slower than stroke time → **word stroke** (when swipe typing is on).
+- Space and backspace darts fire at any duration.
+- On dart layouts there is no flick menu while the finger is down; the trail is drawn, and after a dart a 350 ms preview bubble shows what was typed. On regular layouts, a bubble may show the character under the thumb.
+- Shift applies to the next character and then clears. Accent labels combine with a preceding letter; otherwise insert their text.
+
+### Swipe typing
+- Decoder: **Direction match** for every layout, regular or dart (see [architecture §6](architecture.md#6-decoder)). Lexicon: 40k English words.
+- The best word plus a space is typed; five alternative chips replace it when tapped.
+- Backspace right after a swiped word deletes the word. Holding backspace for 350 ms offers up to four alternatives.
+- Swiping is off in password and number fields.
+
+### Field awareness
+The keyboard reads the field's input type: no suggestions or swipe in passwords, URL/email types may change the default key behaviour, number fields get digits (a layer from the layout, or a fallback). Exact behaviours are tracked in the roadmap.
+
+## 9. Data
+
+| File | Contents | Defined in |
+|---|---|---|
+| Layout (`thumb-keyboard` v1) | key positions, taps, darts | [arc-grid keyboard JSON](research/arc-grid/07-keyboard-json.md) |
+| Settings | active layout, appearance, hand, swipe on/off, sensitivity, per-hand fit, toggles | [data-formats](data-formats.md) |
+
+All data stays on the device. Export/import of settings is a v1 nice-to-have.
+
+## 10. Quality bars
+
+- **Latency:** a tap appears in the field within one frame of release; a word swipe decodes in well under 300 ms on a mid-range phone (research baseline was about 745 ms in unoptimised JS).
+- **Accuracy targets** (to confirm on real recordings): top-5 ≥ 94% and top-1 ≥ 83% on dart words, matching the research. QWERTY has no real-user data yet; recording a session is milestone work.
+- **Privacy:** no network permission; no logging of typed text; recordings only by explicit opt-in.
+- **Accessibility:** key size scalable; contrast in both themes; haptics optional.
+
+## 11. Decisions for v1
+
+- **Bundled QWERTY** is `layouts/QWERTY.json` exactly. It has letters, space, enter, backspace and shift, and one dart key (comma) carrying `- ? ! " . '`. It has no digits or symbols, and the layout format has no layers, so number fields use the platform's numeric entry until layout layers exist (tracked in the [roadmap](roadmap.md)).
+- **Bundled 12-key** is `layouts/12-key.json`. Digits, symbols and cursor movement live on its darts.
+- **Fit** is manual in v1 (drag, pinch, rotate). Guided "tap a few targets" calibration is later.
+- **Sensitivity** end points are tuned on a device during M4 and then fixed.
+- **Orientation:** portrait phones only. In landscape the keyboard falls back to its default size and position without fit.

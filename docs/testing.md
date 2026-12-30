@@ -1,0 +1,31 @@
+# Testing strategy
+
+What automation can judge, it judges. What it cannot (thumb feel, comfort) is tried by the owner on a real phone at the end of each milestone.
+
+| Level | What | Where |
+|---|---|---|
+| Unit | layout parsing and validation, mirror, transform round-trip, hit-testing, classification, label effects (shift, accent) | `core/` tests, run on desktop |
+| Property | random fit transforms never change decoded words; mirror twice is identity | `core/` |
+| Golden | the bundled layouts parse with no errors and expected warnings | `core/` |
+| Decoder accuracy | top-1/top-5 on recorded real swipes, split by words with and without darts, per run | `testdata/` + a report command |
+| Android instrumented | the service starts, commits text through `InputConnection`, settings persist | `android/` |
+| Manual device | each milestone checklist in the [roadmap](roadmap.md) | Android phone |
+
+## Decoder evaluation rules
+
+Lessons carried over from the swipe research:
+
+- Report **top-1, top-5, misses beyond 100**, per run, with and without darts, and by word length.
+- Compare decoders on **the same traces**, and report paired wins and losses, not only totals (8 fixed against 2 broken was only p ≈ 0.11).
+- **Simulation finds bugs, not improvements.** One idea gained 6 points simulated and lost 2.5 on real swipes. Accept a decoder change only if real data agrees.
+- Fit on one run, test on the other; do not tune on the test run.
+- Check every corpus word exists in the lexicon.
+- Show which decoder is active in any test tool.
+
+## Data
+
+Real recordings are needed to start M4. Existing ones live in the swipe artifact's database; the owner exports them. A QWERTY session does not exist yet and should be recorded early. Recordings are personal data: commit only with the owner's consent, otherwise keep them out of the repo.
+
+## Continuous integration
+
+A CI job (GitHub Actions) runs core tests and lint on every pull request, then the Android build once M1 lands. `main` must stay green.

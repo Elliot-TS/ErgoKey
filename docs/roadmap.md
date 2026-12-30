@@ -1,0 +1,67 @@
+# Roadmap and backlog
+
+Kanban-style: one milestone in progress at a time, each ending in something the owner can try on a phone. Tasks are written to be issue-sized; each has an ID so commits and pull requests can refer to it (`M2-3`). The `gh` CLI is not installed here, so these have not been filed as GitHub issues. Once it is, each task line becomes one issue under a milestone of the same name.
+
+Order follows the **tracer bullet** idea: get a thin, real slice through every layer first ([principles](principles.md)).
+
+## M0. Foundations
+*Done when: the repo builds and tests run empty on CI.*
+- M0-1 Docs: principles, spec, architecture, decisions *(this branch)*
+- M0-2 Repo layout: `core/` Rust workspace, `android/` Gradle project, `testdata/`, `.gitignore`
+- M0-3 CI: Rust tests + clippy + fmt on pull requests
+- M0-4 Export real recordings from the swipe artifact into `testdata/` (owner; with consent)
+
+## M1. Tracer bullet: one letter, end to end
+*Done when: the keyboard installed on the phone types letters from `QWERTY.json` into any app.*
+- M1-1 Core: parse a layout (valid files only), hit-test a touch to a key
+- M1-2 Rust↔Kotlin bridge via UniFFI; Android build of the core with `cargo-ndk`
+- M1-3 Android `InputMethodService` draws the bundled QWERTY keys and commits a tapped letter
+- M1-4 Bottom-right anchoring matches the designer's placement (visual check against the artifact)
+- M1-5 Space and backspace work
+
+## M2. Settings shell and layouts
+*Done when: the app opens on the settings screen and switches between QWERTY and 12-key.*
+- M2-1 Settings model, defaults, persistence (core + Android)
+- M2-2 Settings screen: preview box, layout card, appearance
+- M2-3 Layout list: presets, select, rename, duplicate, delete, export
+- M2-4 Layout import with validation report (errors and warnings)
+- M2-5 Hand mirror (left/right)
+- M2-6 Haptics and dart hints toggles
+
+## M3. Adjust fit
+*Done when: scale, position and rotation can be set by hand and are respected by typing.*
+- M3-1 Core `Transform` with round-trip and property tests
+- M3-2 Shared renderer used by keyboard and fit screen
+- M3-3 Fit screen: drag, pinch, rotate; pivot toggle (corner/centre); clamping; reset
+- M3-4 Per-hand fit storage
+
+## M4. Swipe typing
+*Done when: word swipes on QWERTY and 12-key reach the recorded accuracy targets on the phone.*
+- M4-1 Lexicon (40k words with frequency; licence notices) and trie
+- M4-2 Gesture classifier (tap, dart, word stroke) with sensitivity mapping
+- M4-3 Direction match decoder in Rust, validated against the research numbers on recorded data
+- M4-4 Latency profile on a real phone; pruning and threading as needed
+- M4-5 Candidate chips, auto-space, backspace-deletes-word, hold for alternatives
+- M4-6 Record a real QWERTY session and evaluate (decision gate: lock constants)
+
+## M5. Dart keys polish
+- M5-1 Dart preview bubble and trail drawing
+- M5-2 Accent and action labels (shift, cursor moves)
+- M5-3 Field awareness (password, number, URL)
+
+## M6. Onboarding and tutorial
+- M6-1 Enable and select steps with detection and resume
+- M6-2 Privacy notice and licences screen (wordfreq CC BY-SA attribution)
+- M6-3 Tutorial and practice area generated from the active layout
+
+## M7. Beta
+- M7-1 Release build, signing, versioning
+- M7-2 Crash-free soak test on the owner's phone for a week
+- M7-3 Decide next scope (see below)
+
+## Later (not scheduled)
+Guided "fit to my thumb" calibration; layout layers (symbols and digits page for QWERTY); layout editor and mapping editor; on-device personalisation (Direction+); context language model; FUTO-style neural decoder as an alternative; more languages; iOS keyboard; opt-in data collection ("Simon says" game); landscape and tablets.
+
+## Standing rules
+- A task is done when it builds, tests pass, docs are updated if behaviour or a format changed, and it has been tried on the phone if it touches input or UI.
+- Add a decision record when a task forces a real choice.
