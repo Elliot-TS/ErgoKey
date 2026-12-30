@@ -55,12 +55,12 @@ class MappingActivity : Activity() {
         mapping = LayoutStore.currentMapping(this, layout)?.id ?: editor.defaultMapping()
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(ui.dp(14), ui.dp(10), ui.dp(14), ui.dp(20)) }
         col.addView(ui.text("What the keys type", 24f, theme.text, true), ui.lp(top = 6, bottom = 4))
-        col.addView(ui.text("Tap a key to change it. Keys never move, and your fit stays.", 13f, theme.textDim), ui.lp(bottom = 10))
+        col.addView(ui.text("Tap a key to change its tap. Flick toward a dart to change that dart. Hold a key to set its long press. Keys never move, and your fit stays.", 13f, theme.textDim), ui.lp(bottom = 10))
         bar = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         col.addView(bar, ui.lp(bottom = 8))
         tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         col.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(tabs) }, ui.lp(bottom = 6))
-        view = MappingView(this, theme) { key -> onKey(key) }
+        view = MappingView(this, theme) { key, slot -> onSlot(key, slot) }
         col.addView(view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(420)))
         setContentView(ScrollView(this).apply {
             fitsSystemWindows = true
@@ -115,7 +115,20 @@ class MappingActivity : Activity() {
             .create().also { it.show(); it.window?.decorView?.filterTouchesWhenObscured = true }
     }
 
-    private fun onKey(key: EditKey) {
+    private fun slotOf(key: EditKey, slot: Int): EditSlot = when {
+        slot == -1 -> key.tap
+        slot == -2 -> key.hold
+        else -> key.darts[slot]
+    }
+
+    private fun slotName(key: EditKey, slot: Int) = when {
+        slot == -1 -> "Tap on key ${key.tap.text}".trim()
+        slot == -2 -> "Hold on key ${key.tap.text}".trim()
+        else -> "Dart ${arrow(key.darts[slot].angle)} on key ${key.tap.text}".trim()
+    }
+
+    /** Change one thing a key does: its tap, one dart, or its long press. */
+    private fun onSlot(key: EditKey, slot: Int) {
         if (!isUser(mapping)) {
             AlertDialog.Builder(this)
                 .setTitle("Presets are read-only")
@@ -125,51 +138,73 @@ class MappingActivity : Activity() {
                 .create().also { it.show(); it.window?.decorView?.filterTouchesWhenObscured = true }
             return
         }
+        val cur = slotOf(key, slot)
+        val choices = editor.actionChoices()
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(ui.dp(20), ui.dp(8), ui.dp(20), 0) }
-        val fields = ArrayList<Pair<Int, EditText>>()
-        fun field(title: String, slot: EditSlot, index: Int) {
-            box.addView(plain(title, 13f), ui.lp(top = 8))
-            if (slot.fixed) {
-                box.addView(plain("${slot.text}  (an action, fixed)", 16f))
-                return
-            }
-            val e = EditText(this).apply {
-                setText(slot.text); setSelectAllOnFocus(true); isSingleLine = true; isSaveEnabled = false
-                filters = arrayOf(InputFilter.LengthFilter(MAX_CHARS))
-                hint = "nothing" // dialogs use the system theme, so the field keeps its own colours
-                backgroundTintList = android.content.res.ColorStateList.valueOf(theme.accent)
-            }
-            fields.add(index to e)
-            box.addView(e)
+        val group = android.widget.RadioGroup(this)
+        val kinds = ArrayList<String>()
+        fun option(kind: String, label: String) {
+            kinds.add(kind)
+            group.addView(android.widget.RadioButton(this).apply { id = 1000 + kinds.size - 1; text = label })
         }
-        field("Tap", key.tap, -1)
-        key.darts.forEachIndexed { i, d -> field("Dart ${arrow(d.angle)}", d, i) }
+        option("text", "Types text")
+        option("action", "Does an action")
+        option("none", "Does nothing")
+        if (slot == -2) option("default", "Default for this key")
+        box.addView(group)
+        val field = EditText(this).apply {
+            setText(if (cur.kind == "text" || cur.kind == "accent") cur.text else ""); setSelectAllOnFocus(true); isSingleLine = true; isSaveEnabled = false
+            filters = arrayOf(InputFilter.LengthFilter(MAX_CHARS))
+            hint = "the text to type" // dialogs use the system theme, so the field keeps its own colours
+            backgroundTintList = android.content.res.ColorStateList.valueOf(theme.accent)
+        }
+        box.addView(field)
+        val spinner = android.widget.Spinner(this).apply {
+            adapter = android.widget.ArrayAdapter(this@MappingActivity, android.R.layout.simple_spinner_dropdown_item, choices.map { it.title })
+            setSelection(maxOf(0, choices.indexOfFirst { it.id == cur.action }))
+        }
+        box.addView(spinner)
+        val note = plain(if (slot == -2) "A long press replaces the tap while the finger stays down." else "", 12f)
+        box.addView(note, ui.lp(top = 6))
+        fun show() {
+            val k = kinds.getOrNull(group.checkedRadioButtonId - 1000)
+            field.visibility = if (k == "text") View.VISIBLE else View.GONE
+            spinner.visibility = if (k == "action") View.VISIBLE else View.GONE
+        }
+        group.setOnCheckedChangeListener { _, _ -> show() }
+        group.check(1000 + maxOf(0, kinds.indexOf(when (cur.kind) { "accent" -> "text"; "none" -> "none"; else -> cur.kind })))
+        show()
         AlertDialog.Builder(this)
-            .setTitle("Key ${key.tap.text}".trim())
+            .setTitle(slotName(key, slot))
             .setView(ScrollView(this).apply { addView(box) })
-            .setPositiveButton("Save") { _, _ -> save(key, fields.map { it.first to it.second.text.toString() }) }
+            .setPositiveButton("Save") { _, _ ->
+                val kind = kinds.getOrNull(group.checkedRadioButtonId - 1000) ?: return@setPositiveButton
+                saveSlot(key, slot, cur, kind, field.text.toString(), choices.getOrNull(spinner.selectedItemPosition)?.id ?: "")
+            }
             .setNegativeButton("Cancel", null)
             .create().also { it.show(); it.window?.decorView?.filterTouchesWhenObscured = true }
     }
 
-    /** Apply the changed fields; a key that would type more than one character is shown and confirmed first. */
-    private fun save(key: EditKey, values: List<Pair<Int, String>>) {
-        val changed = values.filter { (slot, text) -> (if (slot < 0) key.tap else key.darts[slot]).text != text }
-        if (changed.isEmpty()) return
-        val long = changed.filter { it.second.codePointCount(0, it.second.length) > 1 }
+    /** Apply one slot's change; text that would type more than one character is shown and confirmed first. */
+    private fun saveSlot(key: EditKey, slot: Int, cur: EditSlot, kind: String, text: String, action: String) {
         val apply = {
             try {
-                for ((slot, text) in changed) editor.setText(mapping, page, key.id, slot, text)
+                when (kind) {
+                    "text" -> if (!(cur.kind in listOf("text", "accent") && cur.text == text)) editor.setText(mapping, page, key.id, slot, text)
+                    "action" -> if (!(cur.kind == "action" && cur.action == action)) editor.setAction(mapping, page, key.id, slot, "action", action)
+                    "none" -> if (cur.kind != "none") editor.setAction(mapping, page, key.id, slot, "none", "")
+                    "default" -> if (cur.kind != "default") editor.setAction(mapping, page, key.id, slot, "default", "")
+                }
                 persist()
             } catch (e: Exception) {
-                Toast.makeText(this, e.message ?: "That text is not allowed", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, e.message ?: "That is not allowed", Toast.LENGTH_LONG).show()
             }
             refresh()
         }
-        if (long.isEmpty()) { apply(); return }
+        if (kind != "text" || text.codePointCount(0, text.length) <= 1) { apply(); return }
         AlertDialog.Builder(this)
             .setTitle("Type more than one character?")
-            .setMessage(long.joinToString("\n") { "• “${it.second.take(8)}”" } + "\n\nOne tap or dart will type all of this at once. A newline mixed with other text is never allowed.")
+            .setMessage("• “${text.take(8)}”\n\nThis will type all of it at once. A newline mixed with other text is never allowed.")
             .setPositiveButton("Keep") { _, _ -> apply() }
             .setNegativeButton("Cancel", null)
             .create().also { it.show(); it.window?.decorView?.filterTouchesWhenObscured = true; it.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus() }
@@ -203,7 +238,7 @@ class MappingActivity : Activity() {
                     val gone = mapping
                     editor.remove(gone)
                     if (Prefs.mapping(this, layout) == gone) Prefs.setMapping(this, layout, "")
-                    slotOf(gone)?.let { LayoutStore.saveUserMapping(this, layout, it, null) }
+                    userSlot(gone)?.let { LayoutStore.saveUserMapping(this, layout, it, null) }
                     mapping = editor.defaultMapping()
                 } catch (e: Exception) { info("Cannot delete", e.message ?: "") }
                 refresh()
@@ -212,11 +247,11 @@ class MappingActivity : Activity() {
             .create().also { it.show(); it.window?.decorView?.filterTouchesWhenObscured = true; it.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus() }
     }
 
-    private fun slotOf(id: String): Int? = USER.matchEntire(id)?.groupValues?.get(1)?.toIntOrNull()
+    private fun userSlot(id: String): Int? = USER.matchEntire(id)?.groupValues?.get(1)?.toIntOrNull()
 
     /** Write one user mapping to its small file (only that one; other slots are never touched). */
     private fun persist(id: String = mapping) {
-        val n = slotOf(id) ?: return
+        val n = userSlot(id) ?: return
         val f = editor.mappingFile(id)
         if (f.isNotEmpty()) LayoutStore.saveUserMapping(this, layout, n, f)
     }
@@ -273,8 +308,12 @@ class MappingActivity : Activity() {
     }
 }
 
-/** The keyboard drawn large: each key shows its tap, with its darts near the edge they point to. Tapping a key reports it. */
-class MappingView(context: android.content.Context, private val theme: Theme, private val onKey: (EditKey) -> Unit) : View(context) {
+/**
+ * The keyboard drawn large: each key shows its tap, its darts near the edge they point to and its long press at the
+ * bottom. Tap a key for its tap, flick toward a dart for that dart, hold for the long press; each is reported as a slot
+ * (-1 tap, -2 hold, otherwise the dart's index).
+ */
+class MappingView(context: android.content.Context, private val theme: Theme, private val onSlot: (EditKey, Int) -> Unit) : View(context) {
     private var keys: List<EditKey> = emptyList()
     private var radius = 3.0
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -307,13 +346,49 @@ class MappingView(context: android.content.Context, private val theme: Theme, pr
                 val a = Math.toRadians(d.angle)
                 c.drawText(d.text.take(3), px(k.x) + (Math.cos(a) * r * 0.66).toFloat(), py(k.y) - (Math.sin(a) * r * 0.66).toFloat() + txt.textSize * 0.35f, txt)
             }
+            if (k.hold.kind != "none" && k.hold.text.isNotEmpty()) {
+                txt.color = theme.accent; txt.textSize = r * 0.3f
+                c.drawText("\u2193" + k.hold.text.take(3), px(k.x), py(k.y) + r * 0.62f, txt)
+            }
         }
     }
 
+    private var down: EditKey? = null
+    private var downX = 0f
+    private var downY = 0f
+    private var longPressed = false
+    private val longPress = Runnable {
+        val k = down ?: return@Runnable
+        longPressed = true
+        performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+        onSlot(k, -2)
+    }
+
+    private fun keyAt(x: Float, y: Float): EditKey? {
+        val hit = keys.minByOrNull { Math.hypot((px(it.x) - x).toDouble(), (py(it.y) - y).toDouble()) } ?: return null
+        return if (Math.hypot((px(hit.x) - x).toDouble(), (py(hit.y) - y).toDouble()) <= radius * s) hit else null
+    }
+
     override fun onTouchEvent(e: MotionEvent): Boolean {
-        if (e.actionMasked == MotionEvent.ACTION_UP && keys.isNotEmpty()) {
-            val hit = keys.minByOrNull { Math.hypot((px(it.x) - e.x).toDouble(), (py(it.y) - e.y).toDouble()) }
-            if (hit != null && Math.hypot((px(hit.x) - e.x).toDouble(), (py(hit.y) - e.y).toDouble()) <= radius * s) { performClick(); onKey(hit) }
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                down = keyAt(e.x, e.y); downX = e.x; downY = e.y; longPressed = false
+                if (down != null) postDelayed(longPress, 500)
+            }
+            MotionEvent.ACTION_MOVE -> if (Math.hypot((e.x - downX).toDouble(), (e.y - downY).toDouble()) > radius * s * 0.3) removeCallbacks(longPress)
+            MotionEvent.ACTION_CANCEL -> { removeCallbacks(longPress); down = null }
+            MotionEvent.ACTION_UP -> {
+                removeCallbacks(longPress)
+                val k = down; down = null
+                if (k == null || longPressed) return true
+                performClick()
+                val dx = (e.x - downX).toDouble(); val dy = -(e.y - downY).toDouble()
+                if (Math.hypot(dx, dy) > radius * s * 0.45 && k.darts.isNotEmpty()) {
+                    val a = Math.toDegrees(Math.atan2(dy, dx))
+                    val i = k.darts.indices.minByOrNull { Math.abs(((k.darts[it].angle - a + 540) % 360) - 180) } ?: return true
+                    onSlot(k, i)
+                } else onSlot(k, -1)
+            }
         }
         return true
     }

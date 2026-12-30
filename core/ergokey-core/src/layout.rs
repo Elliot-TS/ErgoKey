@@ -125,6 +125,8 @@ pub enum Action {
     End,
     PageUp,
     PageDown,
+    /// Open the menu fan (alternative words, Fit, Settings).
+    Menu,
     /// Switch to the named layer; `"base"` is the top-level keys.
     Layer(String),
 }
@@ -149,6 +151,57 @@ pub struct Key {
     pub y: f64,
     pub tap: Label,
     pub swipes: Vec<Swipe>,
+    /// What holding the key does: `None` is the default (a space key opens the menu, every other key does
+    /// nothing), `Some(Label::None)` is nothing at all.
+    pub hold: Option<Label>,
+}
+
+impl Key {
+    /// What a long press on this key does, with the default applied.
+    pub fn hold_label(&self) -> Label {
+        match &self.hold {
+            Some(l) => l.clone(),
+            None if self.tap == Label::Text(" ".into()) => Label::Action(Action::Menu),
+            None => Label::None,
+        }
+    }
+}
+
+impl Action {
+    /// The name used in files, with `layer:NAME` for a layer switch.
+    pub fn id(&self) -> String {
+        match self {
+            Action::Backspace => "backspace".into(),
+            Action::Shift => "shift".into(),
+            Action::Left => "left".into(),
+            Action::Right => "right".into(),
+            Action::Up => "up".into(),
+            Action::Down => "down".into(),
+            Action::Home => "home".into(),
+            Action::End => "end".into(),
+            Action::PageUp => "pageUp".into(),
+            Action::PageDown => "pageDown".into(),
+            Action::Menu => "menu".into(),
+            Action::Layer(n) => format!("layer:{n}"),
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Action> {
+        Some(match id {
+            "backspace" => Action::Backspace,
+            "shift" => Action::Shift,
+            "left" => Action::Left,
+            "right" => Action::Right,
+            "up" => Action::Up,
+            "down" => Action::Down,
+            "home" => Action::Home,
+            "end" => Action::End,
+            "pageUp" => Action::PageUp,
+            "pageDown" => Action::PageDown,
+            "menu" => Action::Menu,
+            other => Action::Layer(other.strip_prefix("layer:")?.to_string()),
+        })
+    }
 }
 
 /// One page of keys: the base page or a named layer.
@@ -243,6 +296,15 @@ struct RawKey {
     tap: Option<RawLabel>,
     #[serde(default)]
     swipes: Vec<RawSwipe>,
+    #[serde(default, deserialize_with = "de_hold")]
+    hold: Option<Option<RawLabel>>,
+}
+
+/// Absent means the default; `null` means nothing; a label means that label.
+pub(crate) fn de_hold<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<Option<RawLabel>>, D::Error> {
+    Ok(Some(Option::deserialize(d)?))
 }
 
 #[derive(Deserialize)]
@@ -288,6 +350,7 @@ pub(crate) fn convert_label(raw: Option<RawLabel>) -> Result<Label, LayoutError>
             "end" => Action::End,
             "pageUp" => Action::PageUp,
             "pageDown" => Action::PageDown,
+            "menu" => Action::Menu,
             "layer" => {
                 let name = layer.ok_or_else(|| {
                     LayoutError::Invalid("layer action without a \"layer\" name".into())
@@ -335,6 +398,10 @@ fn convert_keys(raw: Vec<RawKey>) -> Result<Vec<Key>, LayoutError> {
                 y: k.y,
                 tap: convert_label(k.tap)?,
                 swipes,
+                hold: match k.hold {
+                    None => None,
+                    Some(h) => Some(convert_label(h)?),
+                },
             })
         })
         .collect()
@@ -434,7 +501,9 @@ impl Layout {
         let pages = std::iter::once(&self.base).chain(self.layers.values());
         for page in pages {
             for k in &page.keys {
-                let labels = std::iter::once(&k.tap).chain(k.swipes.iter().map(|s| &s.label));
+                let labels = std::iter::once(&k.tap)
+                    .chain(k.swipes.iter().map(|s| &s.label))
+                    .chain(k.hold.iter());
                 for l in labels {
                     let text = match l {
                         Label::Text(t) => t,
@@ -554,6 +623,7 @@ impl Layout {
             for k in &page.keys {
                 targets.push(&k.tap);
                 targets.extend(k.swipes.iter().map(|s| &s.label));
+                targets.extend(k.hold.iter());
             }
             let mut goes_to_base = false;
             for l in targets {

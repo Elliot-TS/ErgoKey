@@ -96,7 +96,7 @@ The layout file is never modified; fit lives in settings. Maths: [architecture Â
   - **Warnings (allow, flag):** two dart directions on a key less than 30Â° apart, keys partly off a typical screen, no space or backspace reachable, letters of the alphabet unreachable.
 - The active layout and the saved list persist across restarts.
 - The **fit belongs to the keyboard and the hand**: each keyboard remembers its own fit. Switching only the mapping keeps the fit. Other settings are app-wide.
-- A **character mapping editor** (roadmap M8) changes what keys type, never where they are.
+- A **character mapping editor** (roadmap M8) changes what keys do, never where they are. Tap a key to change its tap, flick toward a dart to change that dart, hold a key to set its long press. Each opens a small dialog for that one thing: type text, do an action (backspace, shift, cursor keys, menu, a page switch) or nothing. Holding a key does its long press instead of the tap; a space key's default long press opens the menu.
 
 ## 7. Tutorial and practice
 

@@ -270,7 +270,7 @@ class ErgoKeyService : InputMethodService() {
                 cursor(out.name)
                 refreshShift()
             }
-            is Output.SwitchLayer, is Output.Nothing -> Unit
+            is Output.SwitchLayer, is Output.Menu, is Output.Nothing -> Unit
         }
     }
 

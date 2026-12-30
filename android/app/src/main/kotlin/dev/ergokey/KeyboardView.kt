@@ -293,7 +293,7 @@ class KeyboardView(
                     add(p, x, y, e.eventTime)
                     if (haptics) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                     presses.put(e.getPointerId(i), p)
-                    if (isSpace(key)) startHold(e.getPointerId(i), e.getX(i), e.getY(i))
+                    if (engine.holdOutput(layer, key) !is Output.Nothing) startHold(e.getPointerId(i), e.getX(i), e.getY(i))
                 }
                 invalidate()
             }
@@ -343,15 +343,36 @@ class KeyboardView(
     private var holdPointer = -1
     private var holdX = 0f
     private var holdY = 0f
-    private val holdRunnable = Runnable { openMenu() }
+    private val holdRunnable = Runnable { fireHold() }
 
     private fun moved(x: Float, y: Float, x0: Float, y0: Float) = Math.hypot((x - x0).toDouble(), (y - y0).toDouble()).toFloat()
 
-    /** A key whose plain tap types one space. */
-    private fun isSpace(key: Int): Boolean {
-        val out = engine.resolve(layer, key, 0.0, 0.0, eff.scale)
-        return out is Output.Text && out.text == " "
+    /** The hold timer ran out with the finger still down and still: do what holding that key is set to do. */
+    private fun fireHold() {
+        val id = holdPointer
+        val p = presses.get(id) ?: return
+        holdPointer = -1
+        val out = engine.holdOutput(layer, p.key)
+        if (out is Output.Nothing) return
+        if (out is Output.Menu) { openMenuAt(holdX, holdY, id); return }
+        // The long press replaces the tap: nothing more happens when the finger lifts.
+        presses.remove(id)
+        if (haptics) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        act(out)
+        invalidate()
     }
+
+    /** Carry out what a tap, flick or long press resolved to. */
+    private fun act(out: Output) {
+        when (out) {
+            is Output.SwitchLayer -> { presses.clear(); layer = out.name }
+            is Output.Menu -> openMenuAt(lastX, lastY)
+            else -> emit(out)
+        }
+    }
+
+    private var lastX = 0f
+    private var lastY = 0f
 
     private fun startHold(id: Int, x: Float, y: Float) {
         holdPointer = id; holdX = x; holdY = y
@@ -381,10 +402,8 @@ class KeyboardView(
      * upper-case forms as a second ring (never in password or no-learning fields), then Fit and Settings. Switching
      * keyboard is done in the app. The swipe itself is typed straight away, so a wrong word is fixed afterwards.
      */
-    private fun openMenu() {
-        val id = holdPointer
-        val p = presses.get(id) ?: return
-        holdPointer = -1
+    /** Open the menu at a point. With a finger (its [id]) the fan follows it; without one it waits for the next touch. */
+    private fun openMenuAt(cx: Float, cy: Float, id: Int = -1) {
         val items = ArrayList<FanItem>()
         if (!secure && strokesEnabled) {
             val words = candidates.take(4)
@@ -409,7 +428,7 @@ class KeyboardView(
             items.add(FanItem("Settings", action = { host.openSettings() }))
         }
         // Centred on where the finger is, so a thumb resting at the edge of a big key does not start on an item.
-        fan = buildFan(items, holdX, holdY)
+        fan = buildFan(items, cx, cy)
         fanPointer = id
         presses.clear()
         if (haptics) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -448,6 +467,19 @@ class KeyboardView(
 
     private fun fanTouch(e: MotionEvent): Boolean {
         val f = fan ?: return true
+        if (fanPointer < 0) {
+            // A fan opened by a tap has no finger yet: the next touch picks from it, or anywhere else closes it.
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                    fanPointer = e.getPointerId(e.actionIndex)
+                    fanArmed = true
+                    f.update(e.getX(e.actionIndex), e.getY(e.actionIndex))
+                    invalidate()
+                }
+                MotionEvent.ACTION_CANCEL -> closeFan()
+            }
+            return true
+        }
         val idx = e.findPointerIndex(fanPointer)
         when (e.actionMasked) {
             MotionEvent.ACTION_MOVE -> if (idx >= 0 && armed(e.getX(idx), e.getY(idx)) && f.update(e.getX(idx), e.getY(idx))) {
@@ -593,13 +625,8 @@ class KeyboardView(
             is Gesture.Nothing -> Unit
             is Gesture.Word -> emitWord(g.candidates)
             is Gesture.Key -> {
-                val out = g.output
-                if (out is Output.SwitchLayer) {
-                    presses.clear()
-                    layer = out.name
-                } else {
-                    emit(out)
-                }
+                lastX = toPxX(p.xs.last(), p.ys.last()); lastY = toPxY(p.xs.last(), p.ys.last())
+                act(g.output)
             }
         }
     }
@@ -666,6 +693,7 @@ class KeyboardView(
                     else -> out.name
                 }
                 is Output.SwitchLayer -> out.name
+                is Output.Menu -> "\u2261"
                 is Output.Nothing -> continue
             }
             val text = if (raw.length > 6) raw.take(5) + "\u2026" else raw
