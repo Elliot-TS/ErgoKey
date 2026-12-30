@@ -40,6 +40,7 @@ class ErgoKeyService : InputMethodService() {
     private var learnArmedAt = 0L
     private val learnBuf = StringBuilder()
     private val learning get() = learnArmedAt != 0L
+    private var learnSkip = 0
     private var lastShiftBefore = false
     private var field = FieldKind.SAFE
     private var view: KeyboardView? = null
@@ -108,6 +109,7 @@ class ErgoKeyService : InputMethodService() {
         super.onStartInputView(info, restarting)
         clearSwipe() // candidates and the remembered word never carry into another field or a restart
         stopLearning()
+        view?.hideNotice()
         selecting = info != null && info.initialSelStart != info.initialSelEnd
         field = FieldKind.of(info)
         val stamp = PersonalDictionary.stamp(this)
@@ -136,6 +138,8 @@ class ErgoKeyService : InputMethodService() {
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
         clearSwipe()
+        stopLearning()
+        view?.hideNotice()
     }
 
     /** Anything that moves the cursor or selects text other than our own word commit ends the word memory. */
@@ -144,6 +148,10 @@ class ErgoKeyService : InputMethodService() {
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
         selecting = newSelStart != newSelEnd
+        if (learning) {
+            // The cursor jumping or a selection means the person moved elsewhere: stop following their typing.
+            if (learnSkip > 0) learnSkip-- else if (selecting || Math.abs(newSelStart - oldSelStart) > 1) stopLearning()
+        }
         if (lastWord == null) return
         if (newSelStart != newSelEnd) {
             clearSwipe()
@@ -158,6 +166,7 @@ class ErgoKeyService : InputMethodService() {
         super.onFinishInput()
         field = FieldKind.SAFE // until the next field says otherwise
         clearSwipe()
+        stopLearning()
         view?.secure = true
         view?.strokesEnabled = false
     }
@@ -257,6 +266,7 @@ class ErgoKeyService : InputMethodService() {
 
     private fun stopLearning() {
         learnArmedAt = 0L
+        learnSkip = 0
         learnBuf.setLength(0)
     }
 
@@ -272,10 +282,13 @@ class ErgoKeyService : InputMethodService() {
                 val c = t.singleOrNull()
                 if (c != null && c.code < 128 && (c.isLetter() || (c == '\'' && learnBuf.isNotEmpty()))) {
                     if (learnBuf.length >= 32) stopLearning() else learnBuf.append(c.lowercaseChar())
-                } else {
+                } else if (c != null && c.code < 128 && !c.isLetterOrDigit()) {
+                    // A space, punctuation or newline ends the word.
                     val word = learnBuf.toString().trimEnd('\'')
                     stopLearning()
                     keepWord(word)
+                } else {
+                    stopLearning() // a digit, an accented letter or a longer text: not a plain word
                 }
             }
             else -> stopLearning()
@@ -287,7 +300,7 @@ class ErgoKeyService : InputMethodService() {
         if (word.length < 2 || !w.canKeep(word) || w.knows(word)) return
         if (!PersonalDictionary.add(this, w, word)) return
         dictionaryStamp = PersonalDictionary.stamp(this)
-        view?.showNotice("\u201C$word\u201D added to your dictionary") {
+        view?.showNotice("\u201C$word\u201D added") {
             PersonalDictionary.remove(this, w, word)
             dictionaryStamp = PersonalDictionary.stamp(this)
         }
@@ -378,7 +391,10 @@ class ErgoKeyService : InputMethodService() {
             val before = lastShiftBefore
             clearSwipe()
             stopLearning()
-            if (Prefs.learnWords(this)) learnArmedAt = System.currentTimeMillis()
+            if (Prefs.learnWords(this)) {
+                learnArmedAt = System.currentTimeMillis()
+                learnSkip = 1 // the editor's report of this very deletion
+            }
             shift = before || capsLock
             return
         }

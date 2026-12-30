@@ -452,7 +452,6 @@ class KeyboardView(
     fun showNotice(text: String, undo: () -> Unit) {
         notice = text; noticeUndo = undo; noticeDown = false
         removeCallbacks(noticeHide); postDelayed(noticeHide, NOTICE_MS)
-        contentDescription = null
         announceForAccessibility("$text. Tap to undo.")
         invalidate()
     }
@@ -469,9 +468,23 @@ class KeyboardView(
         chipTextPaint.textSize = 14f * d
         chipTextPaint.textAlign = Paint.Align.CENTER
         val full = "$text \u00B7 tap to undo"
-        val w = minOf(width - 16f * d, chipTextPaint.measureText(full) + 28f * d)
         val h = 36f * d
-        noticeRect.set((width - w) / 2, 4f * d, (width + w) / 2, 4f * d + h)
+        val top = 4f * d
+        // Sit in the empty corner on the side away from the thumb, never over a key: only as wide as the gap
+        // before the first key that reaches into this band.
+        val radius = (diameter() / 2 * pxPerMm * eff.scale).toFloat()
+        var left = 4f * d
+        var right = width - 4f * d
+        for (k in keys()) {
+            val cx = toPxX(k.x, k.y)
+            val cy = toPxY(k.x, k.y)
+            if (cy + radius < top || cy - radius > top + h) continue
+            if (leftHanded) left = maxOf(left, cx + radius + 6f * d) else right = minOf(right, cx - radius - 6f * d)
+        }
+        val avail = maxOf(right - left, 0f)
+        val w = minOf(avail, chipTextPaint.measureText(full) + 28f * d).coerceAtLeast(minOf(avail, 76f * d))
+        if (w < 40f * d) { noticeRect.setEmpty(); return }
+        if (leftHanded) noticeRect.set(right - w, top, right, top + h) else noticeRect.set(left, top, left + w, top + h)
         canvas.drawRoundRect(noticeRect, h / 2, h / 2, chipPaint)
         val s = if (chipTextPaint.measureText(full) > w - 20f * d) TextUtils.ellipsize(full, TextPaint(chipTextPaint), w - 20f * d, TextUtils.TruncateAt.END).toString() else full
         canvas.drawText(s, noticeRect.centerX(), noticeRect.centerY() + chipTextPaint.textSize / 3, chipTextPaint)
@@ -479,7 +492,7 @@ class KeyboardView(
 
     /** A touch that starts on the notice belongs to it; any other touch dismisses it and types as usual. */
     private fun noticeTouch(e: MotionEvent): Boolean {
-        if (notice == null) return false
+        if (notice == null || noticeRect.isEmpty) return false
         val slop = 8 * resources.displayMetrics.density
         val inside = e.x >= noticeRect.left - slop && e.x <= noticeRect.right + slop && e.y >= noticeRect.top - slop && e.y <= noticeRect.bottom + slop
         if (e.actionMasked == MotionEvent.ACTION_DOWN) {
