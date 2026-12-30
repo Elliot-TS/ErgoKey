@@ -58,6 +58,9 @@ object PersonalDictionary {
         if (words != null) load(context, words)
     }
 
+    /** Changes when the file changes, so the keyboard can pick up edits made in the app. */
+    fun stamp(context: Context): Long = file(context).let { if (it.exists()) it.lastModified() xor it.length() else 0L }
+
     /** Hands the words to the decoder's word list. */
     @Synchronized
     fun load(context: Context, words: Words) = words.setPersonal(words(context).joinToString("\n"))

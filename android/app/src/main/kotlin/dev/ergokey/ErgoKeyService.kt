@@ -32,6 +32,7 @@ class ErgoKeyService : InputMethodService() {
     private var lastCandidates: List<String> = emptyList()
     private var lastCapitalised = false
     private var lastLead = ""
+    private var dictionaryStamp = 0L
     private var lastShiftBefore = false
     private var field = FieldKind.SAFE
     private var view: KeyboardView? = null
@@ -101,6 +102,11 @@ class ErgoKeyService : InputMethodService() {
         clearSwipe() // candidates and the remembered word never carry into another field or a restart
         selecting = info != null && info.initialSelStart != info.initialSelEnd
         field = FieldKind.of(info)
+        val stamp = PersonalDictionary.stamp(this)
+        if (stamp != dictionaryStamp) {
+            dictionaryStamp = stamp
+            words?.let { PersonalDictionary.load(this, it) }
+        }
         if (Prefs.layoutFile(this) != layoutFile || currentMappingStamp() != mappingStamp) {
             setInputView(onCreateInputView()) // the settings screen changed the layout
         }
