@@ -134,6 +134,14 @@ class KeyboardView(
         invalidate()
     }
 
+    /** Show a named layer (e.g. numbers) if the layout has it. */
+    fun showLayer(name: String) {
+        if (!engine.hasLayer(name)) return
+        presses.clear()
+        layer = name
+        invalidate()
+    }
+
     /** Change the real screen width, e.g. after calibration. */
     fun setScreenWidthMm(mm: Float) {
         if (mm != screenMm) {
