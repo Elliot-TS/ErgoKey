@@ -254,11 +254,111 @@ fn hostile_edits_are_refused() {
 }
 
 #[test]
-fn dead_key_marks_are_not_flattened_by_an_edit() {
-    let json = V2.replace(
-        r#""a2":{"tap":"b"}"#,
-        r#""a2":{"tap":{"accent":"`","text":"a"}}"#,
+fn any_slot_can_be_given_text_an_action_or_nothing() {
+    let mut pkg = Package::parse(V2).unwrap();
+    pkg.duplicate_mapping("abc", "mine", "Mine").unwrap();
+    let key = |pkg: &Package| pkg.layout(Some("mine")).unwrap().base.keys[0].clone();
+    pkg.set_slot(
+        "mine",
+        "base",
+        "a1",
+        Slot::Tap,
+        Label::Action(Action::Backspace),
+    )
+    .unwrap();
+    assert_eq!(key(&pkg).tap, Label::Action(Action::Backspace));
+    pkg.set_slot("mine", "base", "a1", Slot::Tap, Label::Action(Action::Menu))
+        .unwrap();
+    assert_eq!(key(&pkg).tap, Label::Action(Action::Menu));
+    // the default long press of a plain key is nothing, and of a space key the menu
+    assert_eq!(key(&pkg).hold_label(), Label::None);
+    pkg.set_slot(
+        "mine",
+        "base",
+        "a1",
+        Slot::Hold,
+        Label::Action(Action::Shift),
+    )
+    .unwrap();
+    assert_eq!(key(&pkg).hold_label(), Label::Action(Action::Shift));
+    pkg.set_slot("mine", "base", "a1", Slot::Hold, Label::None)
+        .unwrap();
+    assert_eq!(key(&pkg).hold, Some(Label::None));
+    pkg.set_slot("mine", "base", "a1", Slot::HoldDefault, Label::None)
+        .unwrap();
+    assert_eq!(key(&pkg).hold, None);
+    // a dead-key mark can be replaced like anything else
+    pkg.set_slot("mine", "base", "a1", Slot::Tap, Label::Text("x".into()))
+        .unwrap();
+}
+
+#[test]
+fn actions_cannot_trap_or_point_nowhere() {
+    let mut pkg = Package::parse(&bundled("QWERTY.json")).unwrap();
+    pkg.duplicate_mapping(&pkg.default_mapping.clone(), "mine", "Mine")
+        .unwrap();
+    let layer = pkg.layers.keys().next().unwrap().clone();
+    // a layer that does not exist
+    assert!(pkg
+        .set_slot(
+            "mine",
+            "base",
+            "b01",
+            Slot::Tap,
+            Label::Action(Action::Layer("nope".into()))
+        )
+        .is_err());
+    // overwrite every key that goes back to base: the last one is refused and nothing changes
+    let before = pkg.layout(Some("mine")).unwrap();
+    let back = Label::Action(Action::Layer("base".into()));
+    let ids: Vec<String> = pkg.layers[&layer]
+        .keys
+        .iter()
+        .map(|k| k.id.clone())
+        .collect();
+    let mut refused = false;
+    for id in ids {
+        let was = pkg.layout(Some("mine")).unwrap();
+        let r = pkg.set_slot("mine", &layer, &id, Slot::Tap, Label::Text("x".into()));
+        if r.is_err() {
+            refused = true;
+            assert_eq!(
+                pkg.layout(Some("mine")).unwrap(),
+                was,
+                "a refused edit changes nothing"
+            );
+        }
+    }
+    assert!(refused, "the last way back must be protected");
+    let _ = (before, back);
+}
+
+#[test]
+fn hold_in_files_means_default_nothing_or_a_label() {
+    let json = V2
+        .replace(
+            r#""a1":{"tap":"a","darts":["A",null]}"#,
+            r#""a1":{"tap":"a","darts":["A",null],"hold":null}"#,
+        )
+        .replace(
+            r#""a2":{"tap":"b"}"#,
+            r#""a2":{"tap":"b","hold":{"action":"menu"}}"#,
+        );
+    let pkg = Package::parse(&json).unwrap();
+    let keys = pkg.layout(None).unwrap().base.keys;
+    assert_eq!(keys[0].hold, Some(Label::None));
+    assert_eq!(keys[1].hold, Some(Label::Action(Action::Menu)));
+    // and it survives a round trip
+    let again = Package::parse(&pkg.to_json())
+        .unwrap()
+        .layout(None)
+        .unwrap();
+    assert_eq!(again.base.keys[0].hold, Some(Label::None));
+    assert_eq!(again.base.keys[1].hold, Some(Label::Action(Action::Menu)));
+    // hold text is checked like any other
+    let bad = V2.replace(
+        r#""a1":{"tap":"a","darts":["A",null]}"#,
+        r#""a1":{"tap":"a","darts":["A",null],"hold":"abc\ndef"}"#,
     );
-    let mut pkg = Package::parse(&json).unwrap();
-    assert!(pkg.set_label("abc", "base", "a2", None, "x").is_err());
+    assert!(Package::parse(&bad).is_err());
 }

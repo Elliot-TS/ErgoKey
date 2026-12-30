@@ -74,12 +74,25 @@ pub struct GeoPage {
     pub keys: Vec<GeoKey>,
 }
 
+/// Which part of a key a change applies to.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Slot {
+    Tap,
+    Dart(usize),
+    /// The long press.
+    Hold,
+    /// The long press, back to the default.
+    HoldDefault,
+}
+
 /// What one key does in one mapping.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Entry {
     pub tap: Label,
     /// One label per dart of the key, in the geometry's order (a missing tail means nothing).
     pub darts: Vec<Label>,
+    /// `None` is the default long-press (see `Key::hold_label`).
+    pub hold: Option<Label>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -168,6 +181,8 @@ struct RawEntry {
     tap: Option<RawLabel>,
     #[serde(default)]
     darts: Vec<Option<RawLabel>>,
+    #[serde(default, deserialize_with = "crate::layout::de_hold")]
+    hold: Option<Option<RawLabel>>,
 }
 
 #[derive(Deserialize)]
@@ -228,6 +243,10 @@ fn convert_pages(
                 Entry {
                     tap: convert_label(e.tap)?,
                     darts,
+                    hold: match e.hold {
+                        None => None,
+                        Some(h) => Some(convert_label(h)?),
+                    },
                 },
             );
         }
@@ -252,6 +271,7 @@ fn label_json(l: &Label) -> Value {
             Action::End => json!({ "action": "end" }),
             Action::PageUp => json!({ "action": "pageUp" }),
             Action::PageDown => json!({ "action": "pageDown" }),
+            Action::Menu => json!({ "action": "menu" }),
             Action::Layer(n) => json!({ "action": "layer", "layer": n }),
         },
     }
@@ -262,10 +282,11 @@ fn entries_json(pages: &BTreeMap<String, BTreeMap<String, Entry>>) -> Value {
     for (page, entries) in pages {
         let mut p = serde_json::Map::new();
         for (id, e) in entries {
-            p.insert(
-                id.clone(),
-                json!({ "tap": label_json(&e.tap), "darts": e.darts.iter().map(label_json).collect::<Vec<_>>() }),
-            );
+            let mut o = json!({ "tap": label_json(&e.tap), "darts": e.darts.iter().map(label_json).collect::<Vec<_>>() });
+            if let Some(h) = &e.hold {
+                o["hold"] = label_json(h);
+            }
+            p.insert(id.clone(), o);
         }
         out.insert(page.clone(), Value::Object(p));
     }
@@ -323,6 +344,7 @@ impl Package {
                         Entry {
                             tap: k.tap.clone(),
                             darts: k.swipes.iter().map(|s| s.label.clone()).collect(),
+                            hold: k.hold.clone(),
                         },
                     );
                     GeoKey {
@@ -517,6 +539,7 @@ impl Package {
                             x: k.x,
                             y: k.y,
                             tap: e.map(|e| e.tap.clone()).unwrap_or(Label::None),
+                            hold: e.and_then(|e| e.hold.clone()),
                             swipes: k
                                 .darts
                                 .iter()
@@ -674,18 +697,18 @@ impl Package {
         Ok(())
     }
 
-    /// Change what a key types in one mapping: `slot` is `None` for the tap or the dart's index.
-    /// `text` is plain text (empty means nothing); it goes through the same checks as an imported
-    /// file (length, no control or hidden characters, a newline or tab only on its own). Keys that
-    /// do an action (backspace, shift, layer switches, cursor keys) are fixed and cannot be
-    /// replaced, so a mapping can never remove the way back to the base layer.
-    pub fn set_label(
+    /// Change what one tap, dart or long press does in a mapping. Texts get the same checks as a
+    /// file (length, no control or hidden characters, a newline or tab only on its own). An action
+    /// may replace anything, but a change is refused if it would leave a layer with no way back to
+    /// the base page, or switch to a layer the keyboard does not have, so a mapping can never trap
+    /// the person on a page.
+    pub fn set_slot(
         &mut self,
         mapping: &str,
         page: &str,
         key: &str,
-        slot: Option<usize>,
-        text: &str,
+        slot: Slot,
+        label: Label,
     ) -> Result<(), LayoutError> {
         let geo = self
             .page_named(page)
@@ -695,22 +718,30 @@ impl Package {
             .iter()
             .find(|k| k.id == key)
             .ok_or_else(|| LayoutError::Invalid("no such key".into()))?;
-        if let Some(i) = slot {
+        if let Slot::Dart(i) = slot {
             if i >= k.darts.len() {
                 return Err(LayoutError::Invalid("the key has no such dart".into()));
             }
         }
-        let label = if text.is_empty() {
-            Label::None
-        } else {
-            check_text("the text", text)?;
-            Label::Text(text.to_string())
-        };
+        match &label {
+            Label::Text(t) => check_text("the text", t)?,
+            Label::Accent { mark, text } => {
+                check_text("an accent mark", mark)?;
+                check_text("an accent's text", text)?;
+            }
+            Label::Action(Action::Layer(n)) if n != "base" && !self.layers.contains_key(n) => {
+                return Err(LayoutError::Invalid(
+                    "the keyboard has no such layer".into(),
+                ));
+            }
+            _ => {}
+        }
         let darts = k.darts.len();
         let m = self
             .mappings
             .get_mut(mapping)
             .ok_or_else(|| LayoutError::Invalid(format!("no mapping \"{}\"", safe(mapping))))?;
+        let before = m.pages.clone();
         let e = m
             .pages
             .entry(page.to_string())
@@ -719,19 +750,59 @@ impl Package {
             .or_insert_with(|| Entry {
                 tap: Label::None,
                 darts: vec![],
+                hold: None,
             });
         e.darts.resize(darts, Label::None);
-        let target = match slot {
-            None => &mut e.tap,
-            Some(i) => &mut e.darts[i],
-        };
-        if matches!(target, Label::Action(_) | Label::Accent { .. }) {
-            return Err(LayoutError::Invalid(
-                "a key that does an action or types a dead-key mark cannot be changed".into(),
-            ));
+        match slot {
+            Slot::Tap => e.tap = label,
+            Slot::Dart(i) => e.darts[i] = label,
+            Slot::Hold => e.hold = Some(label),
+            Slot::HoldDefault => e.hold = None,
         }
-        *target = label;
+        // Every layer must still lead back to base.
+        let back_to_base = Label::Action(Action::Layer("base".into()));
+        let trapped = self.layout(Some(mapping)).ok().and_then(|l| {
+            l.layers.iter().find_map(|(name, p)| {
+                let back = p.keys.iter().any(|k| {
+                    k.tap == back_to_base
+                        || k.swipes.iter().any(|s| s.label == back_to_base)
+                        || k.hold.as_ref() == Some(&back_to_base)
+                });
+                (!back).then(|| name.clone())
+            })
+        });
+        if let Some(name) = trapped {
+            if let Some(m) = self.mappings.get_mut(mapping) {
+                m.pages = before;
+            }
+            return Err(LayoutError::Invalid(format!(
+                "that would leave the \"{}\" layer with no key back to the base keys",
+                safe(&name)
+            )));
+        }
         Ok(())
+    }
+
+    /// Change what a key types (empty text clears it): `slot` is `None` for the tap, otherwise the
+    /// dart's index. See [`Package::set_slot`].
+    pub fn set_label(
+        &mut self,
+        mapping: &str,
+        page: &str,
+        key: &str,
+        slot: Option<usize>,
+        text: &str,
+    ) -> Result<(), LayoutError> {
+        let label = if text.is_empty() {
+            Label::None
+        } else {
+            Label::Text(text.to_string())
+        };
+        let slot = match slot {
+            None => Slot::Tap,
+            Some(i) => Slot::Dart(i),
+        };
+        self.set_slot(mapping, page, key, slot, label)
     }
 
     /// One mapping as a `thumb-keyboard-mapping` file, to share on its own.

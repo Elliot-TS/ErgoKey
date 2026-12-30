@@ -3,9 +3,9 @@
 
 use ergokey_core::decoder::{decode, LetterMap, MAX_TRACE_POINTS};
 use ergokey_core::gesture::{classify, Gesture as CoreGesture, GestureParams, Sample};
-use ergokey_core::layout::{Action, Label, Layout, Page};
+use ergokey_core::layout::{Action, Key, Label, Layout, Page};
 use ergokey_core::lexicon::Lexicon;
-use ergokey_core::package::Package;
+use ergokey_core::package::{Package, Slot};
 use ergokey_core::transform::{Area, Hand, Transform};
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -39,6 +39,8 @@ pub enum Output {
     SwitchLayer {
         name: String,
     },
+    /// Open the menu fan.
+    Menu,
 }
 
 /// What a finished touch produced.
@@ -191,6 +193,7 @@ fn output(label: &Label) -> Output {
             Action::End => cursor("end"),
             Action::PageUp => cursor("pageUp"),
             Action::PageDown => cursor("pageDown"),
+            Action::Menu => Output::Menu,
         },
     }
 }
@@ -215,6 +218,7 @@ fn caption(layout: &Layout, label: &Label) -> String {
             .get(n)
             .and_then(|p| p.name.clone())
             .unwrap_or_else(|| n.clone()),
+        Label::Action(Action::Menu) => "≡".into(),
         Label::Action(_) => "·".into(),
     }
 }
@@ -622,6 +626,16 @@ impl Engine {
             .ok()
             .and_then(|k| page.resolve_with(k, dx, dy, threshold))
             .map(output)
+            .unwrap_or(Output::Nothing)
+    }
+
+    /// What holding `key` does (a long press): its hold label, or the default (a space key opens the menu).
+    pub fn hold_output(&self, layer: String, key: i32) -> Output {
+        let page = self.page(&layer);
+        usize::try_from(key)
+            .ok()
+            .and_then(|k| page.keys.get(k))
+            .map(|k| output(&k.hold_label()))
             .unwrap_or(Output::Nothing)
     }
 }
@@ -1264,6 +1278,8 @@ pub struct EditKey {
     pub y: f64,
     pub tap: EditSlot,
     pub darts: Vec<EditSlot>,
+    /// The long press.
+    pub hold: EditSlot,
 }
 
 /// What one tap or dart types: the text to show and whether it can be changed (actions cannot).
@@ -1272,7 +1288,10 @@ pub struct EditSlot {
     /// For a dart, its direction in degrees (counter-clockwise from the right); 0 for the tap.
     pub angle: f64,
     pub text: String,
-    pub fixed: bool,
+    /// What the slot holds: `none`, `text`, `accent` (a dead-key mark), `action`, or for a long press `default`.
+    pub kind: String,
+    /// For an action, its id (`backspace`, `menu`, `layer:NAME`, ...); empty otherwise.
+    pub action: String,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -1302,7 +1321,33 @@ fn slot(layout: &Layout, l: &Label, angle: f64) -> EditSlot {
             Label::Accent { text, .. } => shown(text),
             other => caption(layout, other),
         },
-        fixed: matches!(l, Label::Action(_) | Label::Accent { .. }),
+        kind: match l {
+            Label::None => "none",
+            Label::Text(_) => "text",
+            Label::Accent { .. } => "accent",
+            Label::Action(_) => "action",
+        }
+        .into(),
+        action: match l {
+            Label::Action(a) => a.id(),
+            _ => String::new(),
+        },
+    }
+}
+
+fn hold_slot(layout: &Layout, k: &Key) -> EditSlot {
+    let mut s = slot(layout, &k.hold_label(), 0.0);
+    if k.hold.is_none() {
+        s.kind = "default".into();
+    }
+    s
+}
+
+fn slot_of(slot: i32) -> Slot {
+    match slot {
+        -2 => Slot::Hold,
+        s if s < 0 => Slot::Tap,
+        s => Slot::Dart(s as usize),
     }
 }
 
@@ -1377,6 +1422,7 @@ impl MappingEditor {
                 x: g.x,
                 y: g.y,
                 tap: slot(&layout, &k.tap, 0.0),
+                hold: hold_slot(&layout, k),
                 darts: k
                     .swipes
                     .iter()
@@ -1410,7 +1456,7 @@ impl MappingEditor {
             .map_err(edit_err)
     }
 
-    /// Set what a key types: `slot` is -1 for the tap, otherwise the dart's index.
+    /// Set what a key types: `slot` is -1 for the tap, -2 for the long press, otherwise the dart's index.
     pub fn set_text(
         &self,
         mapping: String,
@@ -1419,12 +1465,91 @@ impl MappingEditor {
         slot: i32,
         text: String,
     ) -> Result<(), EngineError> {
-        let slot = if slot < 0 { None } else { Some(slot as usize) };
+        let label = if text.is_empty() {
+            Label::None
+        } else {
+            Label::Text(text)
+        };
         self.pkg
             .lock()
             .unwrap()
-            .set_label(&mapping, &page, &key, slot, &text)
+            .set_slot(&mapping, &page, &key, slot_of(slot), label)
             .map_err(edit_err)
+    }
+
+    /// Make a slot do an action (`backspace`, `shift`, `left`, ..., `menu`, `layer:NAME`), nothing (`none`
+    /// with an empty value), or, for a long press, the default (`default`).
+    pub fn set_action(
+        &self,
+        mapping: String,
+        page: String,
+        key: String,
+        slot: i32,
+        kind: String,
+        value: String,
+    ) -> Result<(), EngineError> {
+        let slot = slot_of(slot);
+        let (slot, label) = match kind.as_str() {
+            "none" => (slot, Label::None),
+            "default" if slot == Slot::Hold => (Slot::HoldDefault, Label::None),
+            "action" => match Action::from_id(&value) {
+                Some(a) => (slot, Label::Action(a)),
+                None => {
+                    return Err(EngineError::BadLayout {
+                        reason: "unknown action".into(),
+                    })
+                }
+            },
+            "text" => (slot, Label::Text(value)),
+            _ => {
+                return Err(EngineError::BadLayout {
+                    reason: "unknown kind".into(),
+                })
+            }
+        };
+        self.pkg
+            .lock()
+            .unwrap()
+            .set_slot(&mapping, &page, &key, slot, label)
+            .map_err(edit_err)
+    }
+
+    /// Every action a slot can be given, with a name to show: `id` is what `set_action` takes.
+    pub fn action_choices(&self) -> Vec<PageInfo> {
+        let p = self.pkg.lock().unwrap();
+        let mut v: Vec<PageInfo> = [
+            ("backspace", "Backspace"),
+            ("shift", "Shift"),
+            ("menu", "Menu"),
+            ("left", "Cursor left"),
+            ("right", "Cursor right"),
+            ("up", "Cursor up"),
+            ("down", "Cursor down"),
+            ("home", "Line start"),
+            ("end", "Line end"),
+            ("pageUp", "Page up"),
+            ("pageDown", "Page down"),
+        ]
+        .iter()
+        .map(|(id, title)| PageInfo {
+            id: (*id).into(),
+            title: (*title).into(),
+        })
+        .collect();
+        v.push(PageInfo {
+            id: "layer:base".into(),
+            title: "Letters page".into(),
+        });
+        for (id, page) in &p.layers {
+            v.push(PageInfo {
+                id: format!("layer:{id}"),
+                title: format!(
+                    "{} page",
+                    shown(&page.name.clone().unwrap_or_else(|| id.clone()))
+                ),
+            });
+        }
+        v
     }
 
     /// A mapping as a file for storing or sharing; empty if there is none by that id.
