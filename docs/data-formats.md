@@ -8,6 +8,28 @@ Layouts may define extra pages in `layers` (for example the numeric layer in `QW
 
 Validation rules applied on import are in the [product spec §6](product-spec.md#6-layouts).
 
+### Limits (untrusted files)
+
+Layout files are untrusted (decision 0007). `Layout::parse` refuses a file that breaks any of these, so the rest of the app can rely on them:
+
+| What | Limit |
+|---|---|
+| File size | 256 KiB |
+| Keys per page / over all pages | 80 / 400 |
+| Layers besides base | 8 |
+| Darts per key | 8 |
+| Characters one key action can enter | 8 |
+| A newline or tab | only as the whole text of a key (a plain Enter or Tab) |
+| Control characters, escape sequences, invisible or direction-changing characters | never, in key text or names |
+| Names (layout, layer, layer action) | 32 visible characters |
+| Key position | within 500 mm of the origin |
+| Screen width and height | 1 to 1000 mm |
+| Key diameter | 2 to 40 mm |
+| Swipe threshold | 0 to 40 mm |
+| Validation report | stops listing after 100 issues; errors still count |
+
+`Layout::entered_texts()` lists every multi-character text a layout can enter, for the import report.
+
 ## Settings
 
 One JSON file in app-private storage. Unknown fields are ignored; a missing field takes its default. `version` is bumped when meaning changes, and the core migrates older files.

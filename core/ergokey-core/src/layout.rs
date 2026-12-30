@@ -14,6 +14,102 @@ pub const HIT_RADIUS_FACTOR: f64 = 0.575;
 /// tightly packed keys that merely touch (or differ by rounding) are accepted.
 const OVERLAP_FACTOR: f64 = 0.97;
 
+// ---- hard limits on imported files (decision 0007) --------------------------
+// A layout file is untrusted. Parsing refuses anything outside these bounds, so no layout can
+// exhaust memory, cover the screen or type hidden commands. Changing one needs a decision update.
+
+/// Largest layout file, in bytes.
+pub const MAX_FILE_BYTES: usize = 256 * 1024;
+/// Most keys on one page.
+pub const MAX_KEYS_PER_PAGE: usize = 80;
+/// Most keys over all pages.
+pub const MAX_KEYS_TOTAL: usize = 400;
+/// Most layers besides the base page.
+pub const MAX_LAYERS: usize = 8;
+/// Most dart directions on one key.
+pub const MAX_SWIPES_PER_KEY: usize = 8;
+/// The most characters one key action can enter.
+pub const MAX_TEXT_CHARS: usize = 8;
+/// Longest layout, layer or layer-action name, in characters.
+pub const MAX_NAME_CHARS: usize = 32;
+/// Positions must lie within this many millimetres of the origin (a tablet is under 300).
+pub const MAX_COORD_MM: f64 = 500.0;
+/// Key diameter bounds, millimetres.
+pub const MIN_KEY_DIAMETER_MM: f64 = 2.0;
+pub const MAX_KEY_DIAMETER_MM: f64 = 40.0;
+/// Largest swipe threshold, millimetres.
+pub const MAX_SWIPE_THRESHOLD_MM: f64 = 40.0;
+/// Validation stops reporting after this many issues.
+pub const MAX_ISSUES: usize = 100;
+
+/// Characters that draw nothing or reorder what is drawn, so they could hide what a key types.
+fn is_hidden(c: char) -> bool {
+    // Spaces that look like a normal space, the Braille blank and the object replacement
+    // character draw as blanks; private-use characters can draw as nothing.
+    if (c != ' ' && c.is_whitespace())
+        || matches!(c, '\u{2800}' | '\u{FFFC}' | '\u{E000}'..='\u{F8FF}' | '\u{F0000}'..='\u{10FFFF}')
+    {
+        return true;
+    }
+    matches!(c,
+        '\u{0600}'..='\u{0605}' | '\u{06DD}' | '\u{070F}' | '\u{08E2}' | '\u{110BD}' | '\u{110CD}'
+        | '\u{1BCA0}'..='\u{1BCA3}' | '\u{1D173}'..='\u{1D17A}' | '\u{13430}'..='\u{1343F}' |
+            '\u{00AD}' | '\u{034F}' | '\u{061C}' | '\u{115F}' | '\u{1160}' | '\u{17B4}' | '\u{17B5}'
+            | '\u{180B}'..='\u{180F}' | '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}'
+            | '\u{2060}'..='\u{206F}' | '\u{3164}' | '\u{FE00}'..='\u{FE0F}' | '\u{FEFF}'
+            | '\u{FFA0}' | '\u{FFF9}'..='\u{FFFB}' | '\u{E0000}'..='\u{E0FFF}')
+}
+
+/// Why a piece of text is not allowed as key output or a name. `None` means it is fine.
+///
+/// Rules: at most [`MAX_TEXT_CHARS`] characters; no control characters, so no escape sequences;
+/// a newline or tab only as the *whole* text (a plain Enter or Tab key), so a key can never type
+/// a line and then run it; no invisible or direction-changing characters that would hide what a
+/// key types.
+pub fn unsafe_text(t: &str) -> Option<&'static str> {
+    if t.chars().count() > MAX_TEXT_CHARS {
+        return Some("is too long");
+    }
+    if t == "\n" || t == "\t" {
+        return None;
+    }
+    for c in t.chars() {
+        if c.is_control() {
+            return Some("contains a control character or a newline mixed with other text");
+        }
+        if is_hidden(c) {
+            return Some("contains an invisible or direction-changing character");
+        }
+    }
+    None
+}
+
+fn check_text(what: &str, t: &str) -> Result<(), LayoutError> {
+    match unsafe_text(t) {
+        Some(why) => Err(LayoutError::Invalid(format!("{what} {why}"))),
+        None => Ok(()),
+    }
+}
+
+fn check_name(what: &str, t: &str) -> Result<(), LayoutError> {
+    if t.chars().count() > MAX_NAME_CHARS || t.chars().any(|c| c.is_control() || is_hidden(c)) {
+        return Err(LayoutError::Invalid(format!(
+            "{what} must be at most {MAX_NAME_CHARS} visible characters"
+        )));
+    }
+    Ok(())
+}
+
+fn check_range(what: &str, v: f64, lo: f64, hi: f64) -> Result<(), LayoutError> {
+    if v.is_finite() && v >= lo && v <= hi {
+        Ok(())
+    } else {
+        Err(LayoutError::Invalid(format!(
+            "{what} must be between {lo} and {hi}"
+        )))
+    }
+}
+
 /// Two dart directions closer than this many degrees are hard to tell apart.
 const MIN_DART_SEPARATION_DEG: f64 = 30.0;
 
@@ -165,8 +261,15 @@ enum RawLabel {
 fn convert_label(raw: Option<RawLabel>) -> Result<Label, LayoutError> {
     Ok(match raw {
         None => Label::None,
-        Some(RawLabel::Text(s)) => Label::Text(s),
-        Some(RawLabel::Accent { accent, text }) => Label::Accent { mark: accent, text },
+        Some(RawLabel::Text(s)) => {
+            check_text("a key's text", &s)?;
+            Label::Text(s)
+        }
+        Some(RawLabel::Accent { accent, text }) => {
+            check_text("an accent mark", &accent)?;
+            check_text("an accent's text", &text)?;
+            Label::Accent { mark: accent, text }
+        }
         Some(RawLabel::Action { action, layer }) => Label::Action(match action.as_str() {
             "backspace" => Action::Backspace,
             "shift" => Action::Shift,
@@ -178,17 +281,38 @@ fn convert_label(raw: Option<RawLabel>) -> Result<Label, LayoutError> {
             "end" => Action::End,
             "pageUp" => Action::PageUp,
             "pageDown" => Action::PageDown,
-            "layer" => Action::Layer(layer.ok_or_else(|| {
-                LayoutError::Invalid("layer action without a \"layer\" name".into())
-            })?),
+            "layer" => {
+                let name = layer.ok_or_else(|| {
+                    LayoutError::Invalid("layer action without a \"layer\" name".into())
+                })?;
+                check_name("a layer name", &name)?;
+                Action::Layer(name)
+            }
             other => return Err(LayoutError::Invalid(format!("unknown action \"{other}\""))),
         }),
     })
 }
 
 fn convert_keys(raw: Vec<RawKey>) -> Result<Vec<Key>, LayoutError> {
+    if raw.len() > MAX_KEYS_PER_PAGE {
+        return Err(LayoutError::Invalid(format!(
+            "a page may have at most {MAX_KEYS_PER_PAGE} keys"
+        )));
+    }
     raw.into_iter()
         .map(|k| {
+            check_range("a key's x", k.x, -MAX_COORD_MM, MAX_COORD_MM)?;
+            check_range("a key's y", k.y, -MAX_COORD_MM, MAX_COORD_MM)?;
+            if k.swipes.len() > MAX_SWIPES_PER_KEY {
+                return Err(LayoutError::Invalid(format!(
+                    "a key may have at most {MAX_SWIPES_PER_KEY} darts"
+                )));
+            }
+            for s in &k.swipes {
+                if !s.angle.is_finite() {
+                    return Err(LayoutError::Invalid("a dart angle must be a number".into()));
+                }
+            }
             let swipes = k
                 .swipes
                 .into_iter()
@@ -215,13 +339,15 @@ fn make_page(
     threshold: f64,
     keys: Vec<RawKey>,
 ) -> Result<Page, LayoutError> {
-    if diameter.is_nan() || diameter <= 0.0 {
-        return Err(LayoutError::Invalid("keyDiameter must be positive".into()));
-    }
-    if threshold.is_nan() || threshold < 0.0 {
-        return Err(LayoutError::Invalid(
-            "swipeThreshold must not be negative".into(),
-        ));
+    check_range(
+        "keyDiameter",
+        diameter,
+        MIN_KEY_DIAMETER_MM,
+        MAX_KEY_DIAMETER_MM,
+    )?;
+    check_range("swipeThreshold", threshold, 0.0, MAX_SWIPE_THRESHOLD_MM)?;
+    if let Some(n) = &name {
+        check_name("a layer's name", n)?;
     }
     Ok(Page {
         name,
@@ -235,6 +361,12 @@ impl Layout {
     /// Parse a layout from JSON text. Fails on malformed or structurally invalid
     /// input; call [`Layout::validate`] for overlaps and usability warnings.
     pub fn parse(json: &str) -> Result<Layout, LayoutError> {
+        if json.len() > MAX_FILE_BYTES {
+            return Err(LayoutError::Invalid(format!(
+                "layout file is larger than {} KiB",
+                MAX_FILE_BYTES / 1024
+            )));
+        }
         let raw: RawLayout =
             serde_json::from_str(json).map_err(|e| LayoutError::Json(e.to_string()))?;
         if raw.format != "thumb-keyboard" {
@@ -243,12 +375,26 @@ impl Layout {
         if raw.version != 1 {
             return Err(LayoutError::UnsupportedVersion(raw.version));
         }
-        if raw.screen.width <= 0.0 || raw.screen.height <= 0.0 {
-            return Err(LayoutError::Invalid("screen size must be positive".into()));
+        check_range("screen width", raw.screen.width, 1.0, 2.0 * MAX_COORD_MM)?;
+        check_range("screen height", raw.screen.height, 1.0, 2.0 * MAX_COORD_MM)?;
+        if let Some(n) = &raw.name {
+            check_name("the layout's name", n)?;
+        }
+        if raw.layers.len() > MAX_LAYERS {
+            return Err(LayoutError::Invalid(format!(
+                "a layout may have at most {MAX_LAYERS} layers"
+            )));
+        }
+        let total = raw.keys.len() + raw.layers.values().map(|l| l.keys.len()).sum::<usize>();
+        if total > MAX_KEYS_TOTAL {
+            return Err(LayoutError::Invalid(format!(
+                "a layout may have at most {MAX_KEYS_TOTAL} keys"
+            )));
         }
         let base = make_page(None, raw.key_diameter, raw.swipe_threshold, raw.keys)?;
         let mut layers = BTreeMap::new();
         for (name, l) in raw.layers {
+            check_name("a layer's key", &name)?;
             if name == "base" {
                 return Err(LayoutError::Invalid(
                     "a layer may not be named \"base\"".into(),
@@ -266,6 +412,29 @@ impl Layout {
             base,
             layers,
         })
+    }
+
+    /// Every text of more than one character that a key can enter, for the import report, so the
+    /// user can see what a layout types. Sorted, without repeats.
+    pub fn entered_texts(&self) -> Vec<String> {
+        let mut out = std::collections::BTreeSet::new();
+        let pages = std::iter::once(&self.base).chain(self.layers.values());
+        for page in pages {
+            for k in &page.keys {
+                let labels = std::iter::once(&k.tap).chain(k.swipes.iter().map(|s| &s.label));
+                for l in labels {
+                    let text = match l {
+                        Label::Text(t) => t,
+                        Label::Accent { text, .. } => text,
+                        _ => continue,
+                    };
+                    if text.chars().count() > 1 {
+                        out.insert(text.clone());
+                    }
+                }
+            }
+        }
+        out.into_iter().collect()
     }
 
     /// The page for a layer name; `"base"` (or unknown names) give the base page.
@@ -291,13 +460,27 @@ pub struct Issue {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ValidationReport {
     pub issues: Vec<Issue>,
+    had_error: bool,
 }
 
 impl ValidationReport {
     pub fn has_errors(&self) -> bool {
-        self.issues.iter().any(|i| i.severity == Severity::Error)
+        self.had_error
     }
     fn add(&mut self, severity: Severity, message: String) {
+        if severity == Severity::Error {
+            self.had_error = true;
+        }
+        if self.issues.len() >= MAX_ISSUES {
+            return;
+        }
+        if self.issues.len() + 1 == MAX_ISSUES {
+            self.issues.push(Issue {
+                severity: Severity::Warning,
+                message: "more issues were found and are not listed".into(),
+            });
+            return;
+        }
         self.issues.push(Issue { severity, message });
     }
 }

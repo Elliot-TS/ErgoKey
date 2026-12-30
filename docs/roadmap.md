@@ -26,7 +26,7 @@ Order follows the **tracer bullet** idea: get a thin, real slice through every l
 - M2-1 Settings model, defaults, persistence (core + Android)
 - M2-2 Settings screen: preview box, layout card, appearance
 - M2-3 Layout list: presets, select, rename, duplicate, delete, export
-- M2-4 Layout import: hard limits (file size, key and layer counts, coordinates, at most 8 characters per key, newline only as a whole output), bounded validation, hostile-file tests, report that lists every text a layout enters. Unsafe files are refused, not just flagged
+- M2-4 Layout import *(parser limits and hostile-file tests done; import screen pending)*: hard limits (file size, key and layer counts, coordinates, at most 8 characters per key, newline only as a whole output), bounded validation, hostile-file tests, report that lists every text a layout enters. Unsafe files are refused, not just flagged
 - M2-5 Hand mirror (left/right)
 - M2-6 Haptics and dart hints toggles
 - M2-7 Field awareness: password and no-learning fields *(done)*
