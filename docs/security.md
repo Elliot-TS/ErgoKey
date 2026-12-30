@@ -27,3 +27,7 @@ Ask: can this leak what is typed (screen, log, file, clipboard, backup)? Can unt
 ## Imported layouts
 
 The import screen uses the system file picker, so the app needs no storage permission. The file is read up to 256 KiB, judged by the core's parser (limits and safe-text rules, decision 0007), and shown to the person with every text of more than one character it can type. Only then is it saved, under a name the app generates (`custom-1.json` to `custom-8.json`) in private storage; the name inside the file is never used as a path. Every layout is parsed again each time the keyboard loads it, so a file edited on disk is still checked.
+
+## What the keyboard reads
+
+Only in fields that allow word features (never password, no-learning or unknown fields): up to two characters before the cursor when a word is swiped, to decide whether a space goes in front of it (the second character only tells an opening quote from a closing one); and the text just before the cursor, only to check it is still the word the keyboard itself typed, before replacing or deleting it. In any field except password and unknown ones, one character before the cursor is read when an accent dart is used, to combine the mark with a letter. The editor's own capitalisation mode is asked for the shift state. Nothing read is stored or logged.

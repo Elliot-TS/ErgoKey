@@ -55,6 +55,7 @@ class KeyboardView(
     var haptics = true
     var showTrail = true
     var showPreview = true
+    var showHints = true
     var strokeMs = 200.0
 
     /** Letters are drawn as capitals while shift is on. */
@@ -173,6 +174,7 @@ class KeyboardView(
             val cy = toPxY(k.y)
             val lit = (!secure && i in pressed) || (!secure && shifted && k.label == "\u21E7")
             canvas.drawCircle(cx, cy, radius * 0.97f, if (lit) pressedPaint else keyPaint)
+            if (showHints) drawHints(canvas, k, cx, cy, radius)
             val label = if (shifted && k.label.length == 1) k.label.uppercase() else k.label
             // A caption wider than the key (an imported layout's word) shrinks to fit.
             val full = textPaint.textSize
@@ -378,6 +380,56 @@ class KeyboardView(
             val r = RectF(cx - w / 2, cy - d * 0.55f, cx + w / 2, cy + d * 0.55f)
             canvas.drawRoundRect(r, d / 4, d / 4, bubblePaint)
             canvas.drawText(text, cx, cy + bubbleText.textSize / 3, bubbleText)
+        }
+    }
+
+    private val hintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFF8FB0DC.toInt()
+        textAlign = Paint.Align.CENTER
+    }
+    private val chevronPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFF8FB0DC.toInt()
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+
+    private val chevronPath = Path()
+
+    /**
+     * What each dart types, set toward its direction inside the key, with a small arrow head near
+     * the rim. These are the layout's own captions, not what is being typed, so they are drawn in
+     * password fields too (the preview and trail, which do reveal input, are not).
+     */
+    private fun drawHints(canvas: Canvas, k: KeyView, cx: Float, cy: Float, radius: Float) {
+        if (k.darts.isEmpty()) return
+        val size = radius * 0.46f
+        chevronPaint.strokeWidth = radius * 0.08f
+        for (d in k.darts) {
+            val dir = Hints.direction(d.angle, leftHanded)
+            val ux = dir.first
+            val uy = dir.second
+            var text = Hints.shorten(d.label)
+            if (shifted && text.codePointCount(0, text.length) == 1) text = text.uppercase()
+            if (text.isBlank()) continue
+            hintPaint.textSize = size
+            val wide = hintPaint.measureText(text)
+            val cap = radius * (if (Math.abs(ux) > 0.7f) 0.5f else 0.7f) // sideways darts have less room
+            if (wide > cap) hintPaint.textSize = size * cap / wide
+            val dist = radius * 0.6f
+            canvas.drawText(text, cx + ux * dist, cy + uy * dist + hintPaint.textSize / 3, hintPaint)
+            // A small arrow head on the rim, pointing outwards.
+            val rr = radius * 0.9f
+            val px = cx + ux * rr
+            val py = cy + uy * rr
+            val e = radius * 0.08f
+            val nx = -uy
+            val ny = ux
+            chevronPath.reset()
+            chevronPath.moveTo(px - ux * e + nx * e, py - uy * e + ny * e)
+            chevronPath.lineTo(px, py)
+            chevronPath.lineTo(px - ux * e - nx * e, py - uy * e - ny * e)
+            canvas.drawPath(chevronPath, chevronPaint)
         }
     }
 }

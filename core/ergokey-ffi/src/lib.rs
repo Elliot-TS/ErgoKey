@@ -89,6 +89,16 @@ pub struct KeyView {
     pub y: f64,
     /// Short text to draw on the key.
     pub label: String,
+    /// What each dart of the key types, to draw near the edge on the side it points to.
+    pub darts: Vec<DartHint>,
+}
+
+/// One dart of a key: the direction in degrees (counter-clockwise from the right, y up, as in the
+/// layout file) and the short text it types.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct DartHint {
+    pub angle: f64,
+    pub label: String,
 }
 
 fn output(label: &Label) -> Output {
@@ -280,6 +290,14 @@ impl Engine {
                 x: k.x,
                 y: k.y,
                 label: caption(&self.layout, &k.tap),
+                darts: k
+                    .swipes
+                    .iter()
+                    .map(|d| DartHint {
+                        angle: d.angle,
+                        label: caption(&self.layout, &d.label),
+                    })
+                    .collect(),
             })
             .collect()
     }
@@ -635,6 +653,22 @@ mod inspect_tests {
             env!("CARGO_MANIFEST_DIR")
         ))
         .unwrap()
+    }
+
+    #[test]
+    fn keys_carry_their_dart_hints() {
+        let e = Engine::new(bundled("12-key.json"), None).unwrap();
+        let keys = e.keys("base".into());
+        assert!(
+            keys.iter().any(|k| k.darts.len() >= 4),
+            "12-key keys have several darts"
+        );
+        for k in &keys {
+            for d in &k.darts {
+                assert!(d.angle.is_finite());
+                assert!(d.label.chars().count() <= 32);
+            }
+        }
     }
 
     #[test]

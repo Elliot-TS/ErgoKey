@@ -28,6 +28,8 @@ class ErgoKeyService : InputMethodService() {
     private var lastWord: String? = null
     private var lastCandidates: List<String> = emptyList()
     private var lastCapitalised = false
+    private var lastLead = false
+    private var lastShiftBefore = false
     private var field = FieldKind.SAFE
     private var view: KeyboardView? = null
 
@@ -69,6 +71,7 @@ class ErgoKeyService : InputMethodService() {
         v.haptics = Prefs.haptics(this)
         v.showTrail = Prefs.trail(this)
         v.showPreview = Prefs.preview(this)
+        v.showHints = Prefs.hints(this)
         v.strokeMs = Prefs.strokeMs(this).toDouble()
     }
 
@@ -137,20 +140,54 @@ class ErgoKeyService : InputMethodService() {
         view?.strokesEnabled = false
     }
 
-    /** A swiped word: type the best candidate and a space, offer the others as chips. */
+    /**
+     * A swiped word: type the best candidate and offer the others as chips. A space goes before the
+     * word when a word or punctuation precedes it, never after, so punctuation can follow the word.
+     */
     private fun onWord(candidates: List<String>) {
         if (!field.wordFeatures || candidates.isEmpty()) return
-        commitWord(candidates, 0, shift)
+        val ic = currentInputConnection ?: return
+        val before = shift
+        // One batch, so the editor reports a single cursor change for the space and the word.
+        ic.beginBatchEdit()
+        try {
+            val lead = needsSpaceBefore()
+            if (lead) {
+                ic.commitText(" ", 1)
+                refreshShift() // a sentence end followed by the space now asks for a capital
+            }
+            commitWord(candidates, 0, shift, lead, before)
+        } finally {
+            ic.endBatchEdit()
+        }
     }
 
-    private fun commitWord(candidates: List<String>, index: Int, capitalise: Boolean) {
+    /**
+     * Whether a swiped word needs a space in front of it. At most two characters before the cursor
+     * are read: the second only to tell an opening quote (`"word`) from a closing one (`"word" and`).
+     */
+    private fun needsSpaceBefore(): Boolean {
+        val before = currentInputConnection?.getTextBeforeCursor(2, 0)?.toString().orEmpty()
+        val c = before.lastOrNull() ?: return false
+        if (c.isWhitespace()) return false
+        if (c == '"' || c == '\'') {
+            val prev = before.dropLast(1).lastOrNull()
+            return prev != null && !prev.isWhitespace() && prev !in NO_SPACE_AFTER
+        }
+        return c !in NO_SPACE_AFTER
+    }
+
+    private fun commitWord(candidates: List<String>, index: Int, capitalise: Boolean, lead: Boolean, shiftBefore: Boolean) {
         val ic = currentInputConnection ?: return
         var w = candidates[index]
         if (capitalise) w = w.replaceFirstChar { it.uppercase() }
-        ic.commitText("$w ", 1)
-        lastWord = "$w "
+        val text = if (lead) " $w" else w
+        ic.commitText(w, 1)
+        lastWord = text
+        lastLead = lead
         lastCandidates = candidates
         lastCapitalised = capitalise
+        lastShiftBefore = shiftBefore
         lastCursor = -1
         view?.setCandidates(candidates)
         shift = false
@@ -163,8 +200,14 @@ class ErgoKeyService : InputMethodService() {
         val ic = currentInputConnection ?: return
         val prev = lastWord ?: return
         if (!field.wordFeatures || i !in lastCandidates.indices || !endsBeforeCursor(ic, prev)) return
-        ic.deleteSurroundingText(prev.length, 0)
-        commitWord(lastCandidates, i, lastCapitalised)
+        // Remove the word but leave its leading space in place, then put the chosen word after it.
+        ic.beginBatchEdit()
+        try {
+            ic.deleteSurroundingText(prev.length - (if (lastLead) 1 else 0), 0)
+            commitWord(lastCandidates, i, lastCapitalised, lastLead, lastShiftBefore)
+        } finally {
+            ic.endBatchEdit()
+        }
     }
 
     /** Whether the text just before the cursor is exactly `s` (only ever our own committed word). */
@@ -238,9 +281,9 @@ class ErgoKeyService : InputMethodService() {
         if (prev != null && field.wordFeatures && endsBeforeCursor(ic, prev)) {
             // Right after a swipe, backspace removes the whole word and its space, and restores shift.
             ic.deleteSurroundingText(prev.length, 0)
-            val wasCapitalised = lastCapitalised
+            val before = lastShiftBefore
             clearSwipe()
-            shift = wasCapitalised
+            shift = before
             return
         }
         clearSwipe()
@@ -253,7 +296,8 @@ class ErgoKeyService : InputMethodService() {
     /** Combine the mark with a preceding letter if they form one character, else insert the mark's text. */
     private fun accent(mark: String, text: String) {
         val ic = currentInputConnection ?: return
-        val before = ic.getTextBeforeCursor(1, 0)?.toString().orEmpty()
+        // Never read the text of a password or unknown field: there the mark just types its own text.
+        val before = if (field.secure) "" else ic.getTextBeforeCursor(1, 0)?.toString().orEmpty()
         if (before.isNotEmpty() && before.last().isLetter()) {
             val combined = Normalizer.normalize(before + mark, Normalizer.Form.NFC)
             if (combined.length == 1) {
@@ -290,5 +334,7 @@ class ErgoKeyService : InputMethodService() {
 
     private companion object {
         const val TAG = "ErgoKey"
+        /** After these, a swiped word follows directly (opening brackets and quotes, joiners). */
+        const val NO_SPACE_AFTER = "([{\u201C\u2018\u00BF\u00A1/\\-@#$"
     }
 }
