@@ -275,7 +275,14 @@ impl Engine {
                 if found.is_empty() {
                     // No word matches: treat it as the flick it may have been (a slow dart),
                     // so the touch is not simply lost.
-                    let (a, b) = (&trace[0], &trace[trace.len() - 1]);
+                    let (Some(a), Some(b)) = (trace.first(), trace.last()) else {
+                        return Gesture::Nothing;
+                    };
+                    let moved = (b.x - a.x).hypot(b.y - a.y);
+                    if moved < page.swipe_threshold {
+                        // A wandering touch that is neither a word nor a flick: do nothing.
+                        return Gesture::Nothing;
+                    }
                     match page
                         .hit(a.x, a.y)
                         .and_then(|k| page.resolve(k, b.x - a.x, b.y - a.y))
@@ -452,17 +459,26 @@ mod fallback_tests {
 
     #[test]
     fn a_slow_straight_dart_is_not_lost_when_no_word_matches() {
-        let p = format!("{}/../../layouts/12-key.json", env!("CARGO_MANIFEST_DIR"));
-        let words = Words::new("zzzz:10\n".into());
-        let e = Engine::new(std::fs::read_to_string(p).unwrap(), Some(words)).unwrap();
-        let k = e.keys("base".into());
-        let a = k.iter().find(|k| k.label == "a").unwrap();
-        // Straight 8 mm drag up over 600 ms: slower than a flick, so the classifier says stroke,
-        // the word list has nothing for it, and the dart still has to type.
+        let path = format!("{}/../../layouts/12-key.json", env!("CARGO_MANIFEST_DIR"));
+        let json = std::fs::read_to_string(path).unwrap();
+        let e = Engine::new(json.clone(), Some(Words::new("qqqq:10\n".into()))).unwrap();
+        let layout = Layout::parse(&json).unwrap();
+        let k = layout
+            .base
+            .keys
+            .iter()
+            .find(|k| k.tap == Label::Text("a".into()))
+            .unwrap();
+        let s = &k.swipes[0];
+        let r = s.angle.to_radians();
+        // A straight 8 mm drag in the dart's direction over 600 ms: too slow for a flick, so the
+        // classifier says word swipe; the word list has nothing; the dart must still type.
         let n = 16;
-        let xs = vec![a.x; n];
+        let xs: Vec<f64> = (0..n)
+            .map(|i| k.x + 8.0 * r.cos() * i as f64 / 15.0)
+            .collect();
         let ys: Vec<f64> = (0..n)
-            .map(|i| a.y + 8.0 * i as f64 / (n - 1) as f64)
+            .map(|i| k.y + 8.0 * r.sin() * i as f64 / 15.0)
             .collect();
         let ts: Vec<f64> = (0..n).map(|i| 40.0 * i as f64).collect();
         let g = e.gesture(
@@ -476,7 +492,16 @@ mod fallback_tests {
                 max_words: 5,
             },
         );
-        assert!(matches!(g, Gesture::Key { .. } | Gesture::Nothing), "{g:?}");
+        let want = match &s.label {
+            Label::Text(t) => t.clone(),
+            l => panic!("{l:?}"),
+        };
+        assert_eq!(
+            g,
+            Gesture::Key {
+                output: Output::Text { text: want }
+            }
+        );
     }
 
     #[test]
@@ -499,6 +524,34 @@ mod fallback_tests {
                 max_words: 5,
             },
         );
-        assert!(!matches!(g, Gesture::Word { .. }));
+        assert!(matches!(g, Gesture::Key { .. }), "{g:?}");
+    }
+
+    #[test]
+    fn a_wandering_touch_that_ends_where_it_began_types_nothing_when_no_word_matches() {
+        let e = qwerty_with_words("qqqq:10\n");
+        let k = e.keys("base".into());
+        let (a, b, c) = (&k[0], &k[8], &k[0]);
+        let g = e.gesture(
+            "base".into(),
+            vec![a.x, b.x, c.x],
+            vec![a.y, b.y, c.y],
+            vec![0.0, 150.0, 300.0],
+            GestureOptions {
+                strokes: true,
+                stroke_ms: 200.0,
+                max_words: 5,
+            },
+        );
+        assert_eq!(g, Gesture::Nothing);
+    }
+
+    fn qwerty_with_words(list: &str) -> Arc<Engine> {
+        let p = format!("{}/../../layouts/QWERTY.json", env!("CARGO_MANIFEST_DIR"));
+        Engine::new(
+            std::fs::read_to_string(p).unwrap(),
+            Some(Words::new(list.into())),
+        )
+        .unwrap()
     }
 }

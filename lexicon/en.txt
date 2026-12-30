@@ -589,6 +589,7 @@ killed:52
 land:52
 miss:52
 project:52
+sex:52
 shot:52
 site:52
 strong:52
@@ -2964,6 +2965,7 @@ neighborhood:45
 operate:45
 outstanding:45
 permission:45
+porn:45
 racing:45
 recommended:45
 regulations:45
@@ -39996,5 +39998,3 @@ delineated:27
 demeanour:27
 depressants:27
 desiree:27
-detritus:27
-dillard:27

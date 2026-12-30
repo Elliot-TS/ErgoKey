@@ -53,6 +53,7 @@ class KeyboardView(
     private var toggleRect = RectF()
     private var bandPress = -2 // -2 none, -1 layout button, 0.. a chip
     private var bandPointer = -1
+    private var bandWord: String? = null
 
     /** Alternatives for the word just swiped; empty hides them. */
     fun setCandidates(list: List<String>) {
@@ -145,7 +146,7 @@ class KeyboardView(
         keys().forEachIndexed { i, k ->
             val cx = toPxX(k.x)
             val cy = toPxY(k.y)
-            val lit = (!secure && i in pressed) || (shifted && k.label == "\u21E7")
+            val lit = (!secure && i in pressed) || (!secure && shifted && k.label == "\u21E7")
             canvas.drawCircle(cx, cy, radius * 0.97f, if (lit) pressedPaint else keyPaint)
             val label = if (shifted && k.label.length == 1) k.label.uppercase() else k.label
             canvas.drawText(label, cx, cy + textPaint.textSize / 3, textPaint)
@@ -159,8 +160,11 @@ class KeyboardView(
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 val i = e.actionIndex
                 if (e.getY(i) <= bandPx()) {
-                    bandPress = bandHit(e.getX(i), e.getY(i))
-                    bandPointer = e.getPointerId(i)
+                    if (bandPointer == -1) {
+                        bandPress = bandHit(e.getX(i), e.getY(i))
+                        bandWord = candidates.getOrNull(bandPress)
+                        bandPointer = e.getPointerId(i)
+                    }
                     return true
                 }
                 val x = toMmX(e.getX(i))
@@ -188,7 +192,8 @@ class KeyboardView(
                 if (id == bandPointer) {
                     val hit = bandHit(e.getX(i), e.getY(i))
                     if (hit == bandPress && hit != -2) {
-                        if (hit == -1) onToggleLayout() else onPickCandidate(hit)
+                        // The chip must still hold the word it held when the finger went down.
+                        if (hit == -1) onToggleLayout() else if (candidates.getOrNull(hit) == bandWord) onPickCandidate(hit)
                     }
                     bandPointer = -1
                     bandPress = -2
@@ -254,7 +259,7 @@ class KeyboardView(
         canvas.drawText(toggleLabel, toggleRect.centerX(), toggleRect.centerY() + chipTextPaint.textSize / 3, chipTextPaint)
         chipRects.clear()
         var x = pad
-        for (c in candidates) {
+        for (c in if (secure) emptyList() else candidates) {
             val w = chipTextPaint.measureText(c) + h * 0.7f
             if (x + w > toggleRect.left - pad) break
             val r = RectF(x, pad, x + w, h - pad)

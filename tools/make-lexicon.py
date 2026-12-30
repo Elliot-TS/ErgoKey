@@ -11,7 +11,7 @@ skip = {"dont", "cant", "aint", "arent", "isnt", "wasnt", "werent", "didnt", "do
         "wouldnt", "shouldnt", "hasnt", "havent", "hadnt", "im", "ive", "youre", "theyre", "thats",
         "theres", "whats", "wouldve", "couldve", "shouldve", "youve", "weve", "theyve", "hed",
         "youll", "theyll", "itll", "thatll", "whos", "heres", "wheres", "hows", "http", "https", "www", "com", "org", "net", "html", "php", "jpg", "png", "gif", "pdf",
-        "url", "nbsp", "amp", "lol", "omg", "btw", "wtf", "xxx", "sex", "porn"}
+        "url", "nbsp", "amp", "lol", "omg", "btw", "wtf", "xxx"}
 out = []
 for w in top_n_list("en", 120000):
     if not pattern.match(w):

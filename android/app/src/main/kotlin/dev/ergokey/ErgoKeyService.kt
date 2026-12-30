@@ -21,6 +21,8 @@ class ErgoKeyService : InputMethodService() {
             view?.shifted = v
         }
     private var layoutFile = Prefs.LAYOUTS[0]
+    private var manualShift = false
+    private var lastCursor = -1 // where the cursor sat after the last swiped word, once the editor reports it
 
     // The word the last swipe typed, so backspace and the candidate chips can replace it.
     private var lastWord: String? = null
@@ -48,7 +50,7 @@ class ErgoKeyService : InputMethodService() {
     override fun onCreateInputView(): View {
         layoutFile = Prefs.layoutFile(this)
         val engine = loadEngine(layoutFile)
-            ?: loadEngine(Prefs.LAYOUTS[0].also { layoutFile = it })
+            ?: loadEngine(Prefs.LAYOUTS[0].also { layoutFile = it; Prefs.setLayoutFile(this, it) })
             ?: error("bundled layout QWERTY.json is unusable")
         return KeyboardView(this, engine, Prefs.screenWidthMm(this), ::onOutput, ::onWord, ::pickCandidate, ::toggleLayout).also {
             it.secure = field.secure // the view is rebuilt on rotation, folding, theme change
@@ -69,6 +71,7 @@ class ErgoKeyService : InputMethodService() {
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        clearSwipe() // chips and the remembered word never carry into another field or a restart
         view?.setScreenWidthMm(Prefs.screenWidthMm(this))
         field = FieldKind.of(info)
         view?.secure = field.secure
@@ -78,6 +81,26 @@ class ErgoKeyService : InputMethodService() {
             clearSwipe()
             view?.resetLayer()
             refreshShift()
+        }
+    }
+
+    override fun onFinishInputView(finishingInput: Boolean) {
+        super.onFinishInputView(finishingInput)
+        clearSwipe()
+    }
+
+    /** Anything that moves the cursor or selects text other than our own word commit ends the word memory. */
+    override fun onUpdateSelection(
+        oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int, candidatesStart: Int, candidatesEnd: Int,
+    ) {
+        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        if (lastWord == null) return
+        if (newSelStart != newSelEnd) {
+            clearSwipe()
+        } else if (lastCursor < 0) {
+            lastCursor = newSelStart
+        } else if (newSelStart != lastCursor) {
+            clearSwipe()
         }
     }
 
@@ -103,8 +126,10 @@ class ErgoKeyService : InputMethodService() {
         lastWord = "$w "
         lastCandidates = candidates
         lastCapitalised = capitalise
+        lastCursor = -1
         view?.setCandidates(candidates)
         shift = false
+        manualShift = false
         refreshShift()
     }
 
@@ -112,7 +137,7 @@ class ErgoKeyService : InputMethodService() {
     private fun pickCandidate(i: Int) {
         val ic = currentInputConnection ?: return
         val prev = lastWord ?: return
-        if (i !in lastCandidates.indices || !endsBeforeCursor(ic, prev)) return
+        if (!field.wordFeatures || i !in lastCandidates.indices || !endsBeforeCursor(ic, prev)) return
         ic.deleteSurroundingText(prev.length, 0)
         commitWord(lastCandidates, i, lastCapitalised)
     }
@@ -124,11 +149,13 @@ class ErgoKeyService : InputMethodService() {
     private fun clearSwipe() {
         lastWord = null
         lastCandidates = emptyList()
+        lastCursor = -1
         view?.setCandidates(emptyList())
     }
 
     /** Capitalise the next letter when the field asks for it (sentence start and so on). */
     private fun refreshShift() {
+        if (manualShift) return // the user pressed shift: keep it until a letter is typed
         val ic = currentInputConnection ?: return
         val info = currentInputEditorInfo ?: return
         shift = ic.getCursorCapsMode(info.inputType) != 0
@@ -146,12 +173,19 @@ class ErgoKeyService : InputMethodService() {
                     ic.commitText(t, 1)
                 }
                 shift = false
+                manualShift = false
                 refreshShift()
             }
             is Output.Accent -> accent(out.mark, out.text)
             is Output.Backspace -> backspace()
-            is Output.Shift -> shift = !shift
-            is Output.Cursor -> cursor(out.name)
+            is Output.Shift -> {
+                shift = !shift
+                manualShift = shift
+            }
+            is Output.Cursor -> {
+                cursor(out.name)
+                refreshShift()
+            }
             is Output.SwitchLayer, is Output.Nothing -> Unit
         }
     }
@@ -174,7 +208,7 @@ class ErgoKeyService : InputMethodService() {
     private fun backspace() {
         val ic = currentInputConnection ?: return
         val prev = lastWord
-        if (prev != null && endsBeforeCursor(ic, prev)) {
+        if (prev != null && field.wordFeatures && endsBeforeCursor(ic, prev)) {
             // Right after a swipe, backspace removes the whole word and its space, and restores shift.
             ic.deleteSurroundingText(prev.length, 0)
             val wasCapitalised = lastCapitalised

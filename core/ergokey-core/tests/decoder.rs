@@ -310,7 +310,9 @@ fn decode_time_per_swipe_is_reported() {
     let map = LetterMap::new(page);
     let lex = lexicon();
     let mut rng = Rng(3);
-    let words = ["keyboard", "swipe", "typing", "thumbs", "elephant", "quick", "jumps", "over"];
+    let words = [
+        "keyboard", "swipe", "typing", "thumbs", "elephant", "quick", "jumps", "over",
+    ];
     let t0 = std::time::Instant::now();
     for w in words {
         let v = vertices(page, w).unwrap();
@@ -318,7 +320,10 @@ fn decode_time_per_swipe_is_reported() {
         let _ = decode(page, &map, &lex, &t, 5);
     }
     let per = t0.elapsed().as_secs_f64() * 1000.0 / words.len() as f64;
-    println!("decode: {per:.1} ms per swipe over {} words in the list", lex.len());
+    println!(
+        "decode: {per:.1} ms per swipe over {} words in the list",
+        lex.len()
+    );
     if !cfg!(debug_assertions) {
         assert!(per < 50.0, "{per} ms per swipe");
     }
