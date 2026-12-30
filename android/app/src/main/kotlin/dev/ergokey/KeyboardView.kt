@@ -24,10 +24,6 @@ import uniffi.ergokey_ffi.Output
 
 /** What the keyboard's menu fan can ask of the app around it. */
 interface MenuHost {
-    /** Keyboards to switch between: file name and a short title. */
-    fun keyboards(): List<Pair<String, String>>
-    fun currentKeyboard(): String
-    fun chooseKeyboard(file: String)
     fun openSettings()
     fun openFit()
     /** Replace the word just swiped by alternative [i]. */
@@ -409,10 +405,8 @@ class KeyboardView(
         val ay = (height - navInset).toFloat()
         val away = if (moved(cx, cy, ax, ay) < 4f * pxPerMm) (if (leftHanded) 45.0 else 135.0)
         else Math.toDegrees(Math.atan2(-(cy - ay).toDouble(), (cx - ax).toDouble()))
-        val m = 3.5f * pxPerMm
-        return Fan.facing(away, { b -> Fan(items, cx, cy, pxPerMm, b) }) { x, y ->
-            maxOf(0f, m - x) + maxOf(0f, x - (width - m)) + maxOf(0f, m - y) + maxOf(0f, y - (ay - m))
-        }
+        // Always straight away from the thumb's corner, like the key arcs; labels that would leave the view are kept on screen.
+        return Fan(items, cx, cy, pxPerMm, away)
     }
 
     /** The fan of alternatives for a swipe that has paused: lift in place for the best, or move toward another. */
@@ -451,14 +445,6 @@ class KeyboardView(
         if (!secure && strokesEnabled) {
             candidates.take(3).forEachIndexed { i, w -> items.add(FanItem(shorten(w, 12), value = w, action = { host.chooseWord(i) })) }
         }
-        items.add(
-            FanItem(
-                "Keyboard",
-                children = host.keyboards().take(6).map { (file, title) ->
-                    FanItem(shorten(title.substringBefore(" ("), 12), marked = file == host.currentKeyboard(), action = { host.chooseKeyboard(file) })
-                },
-            ),
-        )
         items.add(FanItem("Fit", action = { host.openFit() }))
         items.add(FanItem("Settings", action = { host.openSettings() }))
         // Centred on where the finger is, so a thumb resting at the edge of a big key does not start on an item.

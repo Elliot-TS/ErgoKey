@@ -13,7 +13,7 @@ The keyboard window is the keys and a thin margin (1.5 mm), nothing more. Anythi
 Two fans exist now:
 
 1. **Suggestion fan.** Pause at the end of a word swipe (about 380 ms; adjustable). The best words appear, best in the middle, each with its capitalised and upper-case forms as the second ring. Lift in place for the best word. Only in fields that allow word features; never in password or no-learning fields.
-2. **Menu fan.** Hold a space key (a key whose tap types one space). It offers the last swipe's alternatives (word fields only), **Keyboard** (a second ring with the available keyboards), **Fit** and **Settings**. This replaces the layout button.
+2. **Menu fan.** Hold a space key (a key whose tap types one space). It offers the last swipe's alternatives (word fields only), **Fit** and **Settings**. Switching keyboard is done in the app, so it is not in the menu. The fan always opens straight away from the thumb's corner (bottom right, bottom left when left-handed), like the key arcs; it never turns to fit.
 
 ## Ideas, in the order I would build them
 - A quick dart on space right after a swipe cycles to the next word with no fan at all (for people who learn the alternatives).
