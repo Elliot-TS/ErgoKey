@@ -1542,6 +1542,7 @@ impl MappingEditor {
             ("capsLock", "Caps lock"),
             ("nextKeyboard", "Next keyboard"),
             ("hideKeyboard", "Hide keyboard"),
+            ("voiceInput", "Voice input"),
             ("left", "Cursor left"),
             ("right", "Cursor right"),
             ("up", "Cursor up"),

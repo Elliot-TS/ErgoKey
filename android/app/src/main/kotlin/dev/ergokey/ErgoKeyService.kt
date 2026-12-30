@@ -346,6 +346,21 @@ class ErgoKeyService : InputMethodService() {
         return true
     }
 
+    /**
+     * Hands over to the system's voice input method, if one is enabled. ErgoKey itself never records or handles audio
+     * and holds no audio permission; the other input method does all of that.
+     */
+    private fun voiceInput() {
+        val imm = getSystemService(INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager ?: return
+        for (method in imm.enabledInputMethodList) {
+            if (method.packageName == packageName) continue
+            val voice = imm.getEnabledInputMethodSubtypeList(method, true).firstOrNull { it.mode.equals("voice", ignoreCase = true) } ?: continue
+            switchInputMethod(method.id, voice)
+            return
+        }
+        android.widget.Toast.makeText(this, "No voice input is turned on in the system keyboard settings", android.widget.Toast.LENGTH_LONG).show()
+    }
+
     /** The editor and keyboard commands a key can be set to. The editor itself acts; the keyboard reads nothing. */
     private fun command(name: String) {
         val ic = currentInputConnection
@@ -366,6 +381,7 @@ class ErgoKeyService : InputMethodService() {
                 (getSystemService(INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)?.showInputMethodPicker()
             }
             "hideKeyboard" -> requestHideSelf(0)
+            "voiceInput" -> voiceInput()
         }
     }
 
