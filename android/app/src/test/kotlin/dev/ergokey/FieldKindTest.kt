@@ -102,4 +102,12 @@ class FieldKindTest {
         val f = FieldKind.of(null)
         assertTrue(f.secure && f.incognito && !f.wordFeatures)
     }
+
+    @Test fun numberPhoneAndDateFieldsOpenOnNumbers() {
+        for (c in listOf(InputType.TYPE_CLASS_NUMBER, InputType.TYPE_CLASS_PHONE, InputType.TYPE_CLASS_DATETIME)) {
+            assertTrue("0x${c.toString(16)}", field(c).numeric)
+        }
+        assertFalse(field(text).numeric)
+        assertFalse(field(text or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS).numeric)
+    }
 }

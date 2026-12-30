@@ -11,7 +11,13 @@ import android.view.inputmethod.EditorInfo
  * no recording either, but keys still light up.
  * Anything unknown is treated as secure.
  */
-data class FieldKind(val secure: Boolean, val incognito: Boolean, val plainText: Boolean = true) {
+data class FieldKind(
+    val secure: Boolean,
+    val incognito: Boolean,
+    val plainText: Boolean = true,
+    /** Number, phone and date fields: open on the numeric layer when the layout has one. */
+    val numeric: Boolean = false,
+) {
     /**
      * Swipe, suggestions and recording are allowed only when neither flag is set, and the field
      * takes ordinary prose (not an email address, web address, number or phone number, where an
@@ -45,7 +51,9 @@ data class FieldKind(val secure: Boolean, val incognito: Boolean, val plainText:
             val noSuggestions = cls == InputType.TYPE_CLASS_TEXT &&
                 (info.inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) != 0
             val plainText = cls == InputType.TYPE_CLASS_TEXT && !PROSE_EXCLUDED.contains(variation)
-            return FieldKind(secure = secure, incognito = secure || noLearning || noSuggestions, plainText = plainText)
+            val numeric = cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE ||
+                cls == InputType.TYPE_CLASS_DATETIME
+            return FieldKind(secure = secure, incognito = secure || noLearning || noSuggestions, plainText = plainText, numeric = numeric)
         }
     }
 }

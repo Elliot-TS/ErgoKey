@@ -101,8 +101,10 @@ class ErgoKeyService : InputMethodService() {
         view?.strokesEnabled = field.wordFeatures
         if (!restarting) {
             shift = false
+            manualShift = false
             clearSwipe()
             view?.resetLayer()
+            if (field.numeric) view?.showLayer("numeric")
             refreshShift()
         }
     }
@@ -181,7 +183,9 @@ class ErgoKeyService : InputMethodService() {
         if (manualShift) return // the user pressed shift: keep it until a letter is typed
         val ic = currentInputConnection ?: return
         val info = currentInputEditorInfo ?: return
-        shift = ic.getCursorCapsMode(info.inputType) != 0
+        // Only text fields have capitalisation flags: in a number field the same bit means "decimal".
+        val isText = (info.inputType and android.text.InputType.TYPE_MASK_CLASS) == android.text.InputType.TYPE_CLASS_TEXT
+        shift = isText && !field.secure && ic.getCursorCapsMode(info.inputType) != 0
     }
 
     private fun onOutput(out: Output) {

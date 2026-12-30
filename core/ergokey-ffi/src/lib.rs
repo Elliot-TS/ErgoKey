@@ -263,6 +263,11 @@ impl Engine {
         vec![lo, hi]
     }
 
+    /// Whether the layout has a layer of this name (`base` always exists).
+    pub fn has_layer(&self, layer: String) -> bool {
+        layer == "base" || self.layout.layers.contains_key(&layer)
+    }
+
     pub fn key_diameter(&self, layer: String) -> f64 {
         self.page(&layer).key_diameter
     }
@@ -630,6 +635,14 @@ mod inspect_tests {
             env!("CARGO_MANIFEST_DIR")
         ))
         .unwrap()
+    }
+
+    #[test]
+    fn has_layer_knows_the_numeric_layer() {
+        let e = Engine::new(bundled("QWERTY.json"), None).unwrap();
+        assert!(e.has_layer("base".into()));
+        assert!(e.has_layer("numeric".into()));
+        assert!(!e.has_layer("nope".into()));
     }
 
     #[test]
