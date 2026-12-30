@@ -13,7 +13,7 @@ The keyboard window is the keys and a thin margin (1.5 mm), nothing more. Anythi
 Two fans exist now:
 
 1. **Suggestion fan.** Pause at the end of a word swipe (about 380 ms; adjustable). The best words appear, best in the middle, each with its capitalised and upper-case forms as the second ring. Lift in place for the best word. Only in fields that allow word features; never in password or no-learning fields.
-2. **Menu fan.** Hold a space key (a key whose tap types one space). It offers the last swipe's alternatives (word fields only), **Keyboard** (a second ring with the available keyboards), **Fit** and **Settings**. This replaces the layout button.
+2. **Menu fan.** Hold a space key (a key whose tap types one space). It offers the last swipe's alternatives (word fields only), **Fit** and **Settings**. Switching keyboard is done in the app, so it is not in the menu. The fan always opens straight away from the thumb's corner (bottom right, bottom left when left-handed), like the key arcs; it never turns to fit.
 
 ## Ideas, in the order I would build them
 - A quick dart on space right after a swipe cycles to the next word with no fan at all (for people who learn the alternatives).
@@ -31,3 +31,11 @@ Two fans exist now:
 
 ## Revisit when
 Testing on phones shows the hold or pause time collides with normal typing, or the fan is hard to read on small phones.
+
+## Look
+
+The fan is drawn as one pie, not loose chips: a centre disc (lifting there chooses the default), a petal (ring sector) from the disc out to each label, the selected petal filled with the theme accent, and the second ring in the same style. The keys behind are dimmed. Labels sit on small plates at the petal ends so they read over any key.
+
+### Look, revised (option E)
+
+Words run along their own spoke, reading outward (turned over on the left so they are never upside down). Segments are ring sectors with a constant-width gap (parallel edges), softly rounded corners and no border; they use the theme's high-contrast bubble colour with the accent for the selection, so they stand out from the keys without an outline. A medium-weight font, with the same padding all round; a long word shrinks to fit. The fan never turns: it faces straight away from the thumb's corner, and if it would leave the view its centre moves inward (selection follows how far the finger moves from where the fan opened, and starts only after 2.5 mm of travel). Prototypes: `docs/design/fan-options/`.

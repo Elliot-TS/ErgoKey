@@ -38,4 +38,15 @@ class ThemeTest {
             assertTrue("${t.id} key stands out", contrast(t.key, t.background) >= 1.1)
         }
     }
+
+    @Test fun fanSegmentsAreReadableAndTheSelectionStandsOut() {
+        for (t in Themes.all) {
+            val f = FanColours(t)
+            assertTrue("${t.id} text on segment", FanColours.contrast(f.text, f.fill) >= 7.0)
+            assertTrue("${t.id} selected text", FanColours.contrast(f.hotText, f.hot) >= 4.5)
+            assertTrue("${t.id} selection vs segment", FanColours.contrast(f.hot, f.fill) >= 3.0)
+            // A dark theme must not glare: its segments are dark.
+            if (t.dark) assertTrue("${t.id} segment not bright", FanColours.luminance(f.fill) < 0.2)
+        }
+    }
 }

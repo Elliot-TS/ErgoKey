@@ -79,16 +79,8 @@ class ErgoKeyService : InputMethodService() {
         v.strokeMs = Prefs.strokeMs(this).toDouble()
     }
 
-    /** What the keyboard's menu fan can ask of the app. Keyboards come only from [LayoutStore]. */
+    /** What the keyboard's menu fan can ask of the app. */
     private val host = object : MenuHost {
-        override fun keyboards() = LayoutStore.all(this@ErgoKeyService).map { it to LayoutStore.title(this@ErgoKeyService, it) }
-        override fun currentKeyboard() = layoutFile
-        override fun chooseKeyboard(file: String) {
-            if (!LayoutStore.isKnown(this@ErgoKeyService, file) || file == layoutFile) return
-            Prefs.setLayoutFile(this@ErgoKeyService, file)
-            clearSwipe()
-            setInputView(onCreateInputView())
-        }
         override fun openSettings() = open(MainActivity::class.java)
         override fun openFit() = open(FitActivity::class.java)
         override fun chooseWord(i: Int) = pickCandidate(i)

@@ -74,11 +74,15 @@ class Fan(
     /** Direction the middle of the fan faces, in degrees. */
     val base: Double,
 ) {
-    val inner = 7f * mm
-    private val split = 27f * mm
-    private val ringR = 19f * mm
-    private val stagger = 8f * mm
-    private val childR = 37f * mm
+    /** The hub: lifting inside it chooses the default. */
+    val inner = 6f * mm
+    /** The constant gap between neighbouring segments and between rings. */
+    val gap = 0.7f * mm
+    /** Outer edge of the first ring (the spokes) and of the second ring (Aa / AA). */
+    val split = 25f * mm
+    val outer = 34f * mm
+    val ring1Inner = inner + gap
+    val ring2Inner = split + gap
 
     val span = FanGeometry.spanFor(items.size, 34.0, 150.0)
     val wedge = span / maxOf(items.size, 2)
@@ -89,25 +93,22 @@ class Fan(
     var child = -1
         private set
 
-    // Positions are worked out once, so drawing a frame allocates nothing.
-    private val ix = FloatArray(items.size)
-    private val iy = FloatArray(items.size)
+    // Label centres sit mid-ring, worked out once so drawing a frame allocates nothing.
+    private val midR1 = (ring1Inner + split) / 2
+    private val midR2 = (ring2Inner + outer) / 2
+    private val ix = FloatArray(items.size) { px(centres[it], midR1) }
+    private val iy = FloatArray(items.size) { py(centres[it], midR1) }
+    private val kangle: Array<DoubleArray>
     private val kx: Array<FloatArray>
     private val ky: Array<FloatArray>
 
     init {
-        for (i in items.indices) {
-            val r = ringR + if (items.size > 2 && i % 2 == 1) stagger else 0f
-            ix[i] = px(centres[i], r); iy[i] = py(centres[i], r)
-        }
+        kangle = Array(items.size) { p -> childCentres(p) }
         kx = Array(items.size) { p -> FloatArray(items[p].children.size) }
         ky = Array(items.size) { p -> FloatArray(items[p].children.size) }
         for (p in items.indices) {
-            val cc = childCentres(p)
-            for (j in cc.indices) {
-                val r = childR + if (cc.size > 2 && j % 2 == 1) stagger else 0f
-                kx[p][j] = px(cc[j], r); ky[p][j] = py(cc[j], r)
-            }
+            val cc = kangle[p]
+            for (j in cc.indices) { kx[p][j] = px(cc[j], midR2); ky[p][j] = py(cc[j], midR2) }
         }
     }
 
@@ -148,34 +149,12 @@ class Fan(
         else -> items[parent]
     }
 
-    /** Where item [i] is drawn, in pixels. Neighbours alternate between two radii so wide labels do not collide. */
+    /** Where the label of item [i] is centred, in pixels (mid-ring). */
     fun itemX(i: Int) = ix[i]
     fun itemY(i: Int) = iy[i]
     fun childX(p: Int, j: Int) = kx[p][j]
     fun childY(p: Int, j: Int) = ky[p][j]
-    fun itemCentre(i: Int): Pair<Float, Float> = Pair(ix[i], iy[i])
+    fun childAngle(p: Int, j: Int) = kangle[p][j]
+    fun childWedge(p: Int): Double { val m = items[p].children.size; return FanGeometry.spanFor(m, 34.0, 120.0) / maxOf(m, 2) }
 
-    companion object {
-        /**
-         * Choose the facing so the whole fan stays inside the view: start away from the thumb's corner and turn
-         * in steps. [overflow] says how far (in pixels, 0 when inside) a label centre lies outside the view; the
-         * first facing with no overflow wins, otherwise the one with the least total (second-ring items count half).
-         */
-        fun facing(awayFromAnchor: Double, build: (Double) -> Fan, overflow: (Float, Float) -> Float): Fan {
-            var best: Fan? = null
-            var bestCost = Float.MAX_VALUE
-            for (off in listOf(0.0, 15.0, -15.0, 30.0, -30.0, 45.0, -45.0, 60.0, -60.0, 75.0, -75.0, 90.0, -90.0, 120.0, -120.0, 150.0, -150.0, 180.0)) {
-                val f = build(FanGeometry.norm(awayFromAnchor + off))
-                var cost = 0f
-                for (i in f.items.indices) {
-                    cost += overflow(f.itemX(i), f.itemY(i))
-                    // The second ring matters too, though a little less: it only opens on demand.
-                    for (j in f.items[i].children.indices) cost += 0.5f * overflow(f.childX(i, j), f.childY(i, j))
-                }
-                if (cost == 0f) return f
-                if (cost < bestCost) { bestCost = cost; best = f }
-            }
-            return best ?: build(awayFromAnchor)
-        }
-    }
 }
