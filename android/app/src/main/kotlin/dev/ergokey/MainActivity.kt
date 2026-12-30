@@ -113,6 +113,7 @@ class MainActivity : Activity() {
             isSaveEnabled = false
         }, ui.lp())
         card.addView(ui.text("After a swipe, hold a space key to fix the word or open Fit and Settings.", 13f, theme.textDim), ui.lp(top = 6))
+        card.addView(ui.button("Learn the keyboard") { startActivity(Intent(this, TutorialActivity::class.java)) }, ui.lp(top = 12))
         return card
     }
 

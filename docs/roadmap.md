@@ -75,7 +75,7 @@ Needs M2-10 and M2-11. Not a shape editor: keys never move.
 ## M6. Onboarding and tutorial
 - M6-1 Enable and select steps with detection and resume *(done: a Set up card on the main screen with two steps, detected through the system's keyboard list and default keyboard, refreshed when the person returns; it disappears when ErgoKey is the chosen keyboard)*
 - M6-2 Privacy notice and licences screen (wordfreq CC BY-SA attribution) *(done: `AboutActivity`)*
-- M6-3 Tutorial and practice area generated from the active layout
+- M6-3 Tutorial and practice area generated from the active layout *(done: `TutorialActivity`, opened from "Learn the keyboard"; steps for tap, flick, swipe, fix and menu are built from the keys of the layout in use; the practice field is local to the screen, never saved, and cleared when the screen stops)*
 
 ## M9. Design pass: polished, not stock Android and not machine-made
 *Done when: the app's screens (settings, keyboard picker, fit, mapping editor, tutorial, the keyboard itself and its fans) share one deliberate visual language that a designer would not call stock Material or generic AI output, checked against the research below.* Runs after M6, so every screen exists, and before the beta (M7).
