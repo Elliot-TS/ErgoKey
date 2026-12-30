@@ -52,8 +52,7 @@ Top to bottom:
    | Haptic feedback | On / Off | On |
    | Auto-space after a swiped word | On / Off | On |
    | Auto-capitalise | On / Off | On |
-   | Suggestion fan after a swipe pause (5 words) | On / Off | On |
-| Hold time for the pause and menu fans | 250 to 800 ms | 380 ms |
+| Hold time on space for the menu fan | 250 to 800 ms | 380 ms |
 
 4. **Adjust fit** button → fit screen (§5).
 5. **Layouts** button → layout management (§6).
@@ -116,7 +115,7 @@ Skippable; reachable from settings. For QWERTY: tap and swipe. For dart layouts:
 
 ### Swipe typing
 - Decoder: **Direction match** for every layout, regular or dart (see [architecture §6](architecture.md#6-decoder)). Lexicon: 40k English words.
-- The best word plus a space is typed. Nothing is drawn above the keyboard ([decision 0010](decisions/0010-nothing-above-the-keyboard-fans-instead.md)): pause at the end of the swipe and a fan of up to five words opens away from the thumb (lift in place for the best word, or move toward another, or out and sideways for its capitalised or upper-case form). Afterwards, hold a space key for a menu fan with the last swipe's alternatives, Fit and Settings.
+- The best word plus a space is typed. Nothing is drawn above the keyboard ([decision 0010](decisions/0010-nothing-above-the-keyboard-fans-instead.md)): the swipe is typed at once. If it is the wrong word, hold a space key: a fan of up to five words opens away from the thumb (move toward another, or out and sideways for its capitalised or upper-case form), with Fit and Settings.
 - Backspace right after a swiped word deletes the word. Holding backspace for 350 ms offers up to four alternatives.
 - Swiping is off in password and number fields.
 

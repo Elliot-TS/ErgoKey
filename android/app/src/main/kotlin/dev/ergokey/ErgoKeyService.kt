@@ -67,7 +67,6 @@ class ErgoKeyService : InputMethodService() {
     private fun applySettings() {
         val v = view ?: return
         v.theme = Prefs.theme(this)
-        v.fanSuggestions = Prefs.fanSuggestions(this)
         v.holdMs = Prefs.holdMs(this)
         v.leftHanded = Prefs.leftHanded(this)
         v.fit = Prefs.fit(this, v.leftHanded, layoutFile)
@@ -83,7 +82,7 @@ class ErgoKeyService : InputMethodService() {
     private val host = object : MenuHost {
         override fun openSettings() = open(MainActivity::class.java)
         override fun openFit() = open(FitActivity::class.java)
-        override fun chooseWord(i: Int) = pickCandidate(i)
+        override fun chooseWord(i: Int, variant: Int) = pickCandidate(i, variant)
     }
 
     private fun open(activity: Class<*>) {
@@ -194,8 +193,11 @@ class ErgoKeyService : InputMethodService() {
         refreshShift()
     }
 
-    /** A chip was tapped: swap the swiped word for that candidate. */
-    private fun pickCandidate(i: Int) {
+    /**
+     * The menu fan chose a candidate: swap the swiped word for it, as is, capitalised or in upper case. Only a form of one
+     * of the engine's own candidates can be typed, never text from outside.
+     */
+    private fun pickCandidate(i: Int, variant: Int = 0) {
         val ic = currentInputConnection ?: return
         val prev = lastWord ?: return
         if (!field.wordFeatures || i !in lastCandidates.indices || !endsBeforeCursor(ic, prev)) return
@@ -203,7 +205,12 @@ class ErgoKeyService : InputMethodService() {
         ic.beginBatchEdit()
         try {
             ic.deleteSurroundingText(prev.length - (if (lastLead) 1 else 0), 0)
-            commitWord(lastCandidates, i, lastCapitalised, lastLead, lastShiftBefore)
+            val list = lastCandidates.toMutableList()
+            when (variant) {
+                1 -> list[i] = list[i].replaceFirstChar { it.titlecase(java.util.Locale.ROOT) }
+                2 -> list[i] = list[i].uppercase(java.util.Locale.ROOT)
+            }
+            commitWord(list, i, lastCapitalised, lastLead, lastShiftBefore)
         } finally {
             ic.endBatchEdit()
         }

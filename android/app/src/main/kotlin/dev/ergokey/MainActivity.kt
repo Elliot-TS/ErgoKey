@@ -76,7 +76,7 @@ class MainActivity : Activity() {
             backgroundTintList = android.content.res.ColorStateList.valueOf(theme.accent)
             isSaveEnabled = false
         }, ui.lp())
-        card.addView(ui.text("Hold a space key for the menu. Pause at the end of a swipe to see other words.", 13f, theme.textDim), ui.lp(top = 6))
+        card.addView(ui.text("After a swipe, hold a space key to fix the word or open Fit and Settings.", 13f, theme.textDim), ui.lp(top = 6))
         return card
     }
 
@@ -167,10 +167,9 @@ class MainActivity : Activity() {
             Prefs.MIN_STROKE_MS, Prefs.MAX_STROKE_MS, Prefs.strokeMs(this),
         ) { Prefs.setStrokeMs(this, it) })
         card.addView(ui.divider())
-        card.addView(ui.toggle("Other words on a pause", "Pause at the end of a swipe to open a fan of alternatives", Prefs.fanSuggestions(this)) { Prefs.setFanSuggestions(this, it) })
         card.addView(ui.slider(
-            "Pause and hold time",
-            { "$it ms before a fan opens (also the hold on space for the menu)" },
+            "Hold time on space",
+            { "Hold a space key $it ms to open the menu" },
             Prefs.MIN_HOLD_MS, Prefs.MAX_HOLD_MS, Prefs.holdMs(this),
         ) { Prefs.setHoldMs(this, it) })
         card.addView(ui.divider())

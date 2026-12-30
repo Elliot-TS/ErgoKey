@@ -12,8 +12,7 @@ The keyboard window is the keys and a thin margin (1.5 mm), nothing more. Anythi
 
 Two fans exist now:
 
-1. **Suggestion fan.** Pause at the end of a word swipe (about 380 ms; adjustable). The best words appear, best in the middle, each with its capitalised and upper-case forms as the second ring. Lift in place for the best word. Only in fields that allow word features; never in password or no-learning fields.
-2. **Menu fan.** Hold a space key (a key whose tap types one space). It offers the last swipe's alternatives (word fields only), **Fit** and **Settings**. Switching keyboard is done in the app, so it is not in the menu. The fan always opens straight away from the thumb's corner (bottom right, bottom left when left-handed), like the key arcs; it never turns to fit.
+1. **Menu fan (the only fan).** Hold a space key (a key whose tap types one space). After a word swipe it offers that swipe's up to five words, best in the middle, each with its capitalised and upper-case forms as a second ring (word fields only; never in password or no-learning fields), and **Fit** and **Settings**. Switching keyboard is done in the app, so it is not in the menu. The fan always opens straight away from the thumb's corner (bottom right, bottom left when left-handed), like the key arcs; it never turns to fit.
 
 ## Ideas, in the order I would build them
 - A quick dart on space right after a swipe cycles to the next word with no fan at all (for people who learn the alternatives).
@@ -27,7 +26,7 @@ Two fans exist now:
 - The keyboard is as short as the layout and the user's fit allow; the window never grows because of suggestions.
 - The fan covers keys while it is open. That is acceptable because the finger is busy with it and it closes on lift.
 - The geometry is plain code with no Android types (`Fan`, `FanGeometry`), unit tested.
-- A user who never pauses or holds never sees any of it.
+- A user who never holds a space key never sees any of it.
 
 ## Revisit when
 Testing on phones shows the hold or pause time collides with normal typing, or the fan is hard to read on small phones.
@@ -39,3 +38,7 @@ The fan is drawn as one pie, not loose chips: a centre disc (lifting there choos
 ### Look, revised (option E)
 
 Words run along their own spoke, reading outward (turned over on the left so they are never upside down). Segments are ring sectors with a constant-width gap (parallel edges), softly rounded corners and no border; they use the theme's high-contrast bubble colour with the accent for the selection, so they stand out from the keys without an outline. A medium-weight font, with the same padding all round; a long word shrinks to fit. The fan never turns: it faces straight away from the thumb's corner, and if it would leave the view its centre moves inward (selection follows how far the finger moves from where the fan opened, and starts only after 2.5 mm of travel). Prototypes: `docs/design/fan-options/`.
+
+## Revision: no pause trigger
+
+An earlier version also opened the fan when a swipe paused at its end. That was removed: the swipe is typed straight away and the user only learns whether the word is right afterwards, and people often hesitate mid-swipe anyway. Fixing a word is done afterwards, by holding space. Other ways to bring the fan up may be tried after real use. Segment bases are true arcs: corners are rounded by shrinking the shape and stroking it with a round join, not with a corner-rounding path effect (which flattened the short inner arc into a V).
