@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="ErgoKey logo">
+  <title>ErgoKey</title>
+  <rect width="512" height="512" rx="112" fill="#161B24"/>
+  <circle cx="142.5" cy="274.8" r="36.7" fill="#E8ECF4"/><circle cx="219.5" cy="233.8" r="36.7" fill="#E8ECF4"/><circle cx="296.5" cy="192.9" r="36.7" fill="#E8ECF4"/><circle cx="215.5" cy="319.1" r="36.7" fill="#E8ECF4"/><circle cx="292.5" cy="278.2" r="36.7" fill="#E8ECF4"/>
+  <circle cx="369.5" cy="237.2" r="36.7" fill="#4F8DF7"/>
+  <line x1="369.4" y1="237.2" x2="412.7" y2="200.9" stroke="#4F8DF7" stroke-width="18.3" stroke-linecap="round"/>
+  <path d="M434.1,183.0L417.5,232.6L382.4,190.7z" fill="#4F8DF7"/>
+</svg>
