@@ -13,6 +13,7 @@ A single JSON object listing round keys, where each sits, and what a tap or swip
 | `keyDiameter` | number | mm, same for every key |
 | `swipeThreshold` | number | Finger travel, mm, at which a touch becomes a swipe |
 | `keys` | array | Key objects |
+| `layers` | object, optional | Extra key pages by name (see [Layers](#layers)) |
 
 ## Coordinates
 
@@ -37,6 +38,7 @@ Millimetres, origin bottom left of the reference screen, y up. On another screen
 | `{"accent": mark, "text": string}` | If the previous character is a letter that combines with the combining `mark` into one character (NFC), replace it. Otherwise insert `text` |
 | `{"action": "backspace"}` | Delete the previous character |
 | `{"action": "shift"}` | Toggle shift |
+| `{"action": "layer", "layer": name}` | Switch to the named layer; `"base"` returns to the top-level `keys` |
 | `{"action": name}` | Move the cursor: `left`, `right`, `up`, `down`, `home`, `end`, `pageUp`, `pageDown` |
 
 Shift applies to the next string label: it is uppercased if the result is one character, and shift turns off. Accent and action labels leave shift unchanged. `home` and `end` are line start and end; the app chooses the page size.
@@ -47,6 +49,12 @@ Shift applies to the next string label: it is uppercased if the result is one ch
 2. No `swipes`: the result is `tap`, however far the finger moves.
 3. Movement under `swipeThreshold` at release: the result is `tap`.
 4. Otherwise: the swipe whose angle is nearest the direction of movement, measured around the circle.
+
+## Layers
+
+`layers` maps a layer name to an object with its own `name` (short label shown to the user), `keyDiameter`, `swipeThreshold` and `keys`, using the same coordinates and key rules as the top level. Only one layer is shown at a time. A layer stays active until a `layer` action switches away; the layer `"base"` is the top-level `keys`. Readers that do not know layers ignore the field and treat the `layer` action as doing nothing, so the format stays version 1.
+
+A layer should contain a key whose label is `{"action":"layer","layer":"base"}`, or the user cannot return.
 
 ## Example
 

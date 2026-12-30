@@ -48,6 +48,7 @@ Order follows the **tracer bullet** idea: get a thin, real slice through every l
 - M5-1 Dart preview bubble and trail drawing
 - M5-2 Accent and action labels (shift, cursor moves)
 - M5-3 Field awareness (password, number, URL)
+- M5-4 Layers: switch layer on a `layer` action; numeric layer in `QWERTY.json`
 
 ## M6. Onboarding and tutorial
 - M6-1 Enable and select steps with detection and resume
@@ -60,7 +61,7 @@ Order follows the **tracer bullet** idea: get a thin, real slice through every l
 - M7-3 Decide next scope (see below)
 
 ## Later (not scheduled)
-Guided "fit to my thumb" calibration; layout layers (symbols and digits page for QWERTY); layout editor and mapping editor; on-device personalisation (Direction+); context language model; FUTO-style neural decoder as an alternative; more languages; iOS keyboard; opt-in data collection ("Simon says" game); landscape and tablets.
+Guided "fit to my thumb" calibration; layout editor and mapping editor; on-device personalisation (Direction+); context language model; FUTO-style neural decoder as an alternative; more languages; iOS keyboard; opt-in data collection ("Simon says" game); landscape and tablets.
 
 ## Standing rules
 - A task is done when it builds, tests pass, docs are updated if behaviour or a format changed, and it has been tried on the phone if it touches input or UI.
