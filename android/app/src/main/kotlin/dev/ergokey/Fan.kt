@@ -74,11 +74,15 @@ class Fan(
     /** Direction the middle of the fan faces, in degrees. */
     val base: Double,
 ) {
-    val inner = 7f * mm
-    private val split = 27f * mm
-    private val ringR = 19f * mm
-    private val stagger = 8f * mm
-    private val childR = 37f * mm
+    /** The hub: lifting inside it chooses the default. */
+    val inner = 6f * mm
+    /** The constant gap between neighbouring segments and between rings. */
+    val gap = 0.7f * mm
+    /** Outer edge of the first ring (the spokes) and of the second ring (Aa / AA). */
+    val split = 25f * mm
+    val outer = 34f * mm
+    val ring1Inner = inner + gap
+    val ring2Inner = split + gap
 
     val span = FanGeometry.spanFor(items.size, 34.0, 150.0)
     val wedge = span / maxOf(items.size, 2)
@@ -89,30 +93,20 @@ class Fan(
     var child = -1
         private set
 
-    // Positions are worked out once, so drawing a frame allocates nothing.
-    private val ix = FloatArray(items.size)
-    private val iy = FloatArray(items.size)
-    private val ir = FloatArray(items.size)
-    private val kr: Array<FloatArray>
+    // Label centres sit mid-ring, worked out once so drawing a frame allocates nothing.
+    private val midR1 = (ring1Inner + split) / 2
+    private val midR2 = (ring2Inner + outer) / 2
+    private val ix = FloatArray(items.size) { px(centres[it], midR1) }
+    private val iy = FloatArray(items.size) { py(centres[it], midR1) }
     private val kx: Array<FloatArray>
     private val ky: Array<FloatArray>
 
     init {
-        for (i in items.indices) {
-            val r = ringR + if (items.size > 2 && i % 2 == 1) stagger else 0f
-            ir[i] = r
-            ix[i] = px(centres[i], r); iy[i] = py(centres[i], r)
-        }
         kx = Array(items.size) { p -> FloatArray(items[p].children.size) }
         ky = Array(items.size) { p -> FloatArray(items[p].children.size) }
-        kr = Array(items.size) { p -> FloatArray(items[p].children.size) }
         for (p in items.indices) {
             val cc = childCentres(p)
-            for (j in cc.indices) {
-                val r = childR + if (cc.size > 2 && j % 2 == 1) stagger else 0f
-                kr[p][j] = r
-                kx[p][j] = px(cc[j], r); ky[p][j] = py(cc[j], r)
-            }
+            for (j in cc.indices) { kx[p][j] = px(cc[j], midR2); ky[p][j] = py(cc[j], midR2) }
         }
     }
 
@@ -158,12 +152,8 @@ class Fan(
     fun itemY(i: Int) = iy[i]
     fun childX(p: Int, j: Int) = kx[p][j]
     fun childY(p: Int, j: Int) = ky[p][j]
-    /** Radius and angle of an item's label, and the angular width of a petal, for drawing the pie. */
-    fun itemRadius(i: Int) = ir[i]
-    fun childRadius(p: Int, j: Int) = kr[p][j]
     fun childAngle(p: Int, j: Int) = childCentres(p)[j]
     fun childWedge(p: Int): Double { val m = items[p].children.size; return FanGeometry.spanFor(m, 34.0, 120.0) / maxOf(m, 2) }
-    val split_ get() = split
 
     fun itemCentre(i: Int): Pair<Float, Float> = Pair(ix[i], iy[i])
 

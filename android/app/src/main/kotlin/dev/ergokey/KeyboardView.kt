@@ -3,6 +3,8 @@ package dev.ergokey
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.CornerPathEffect
+import android.graphics.Typeface
 import android.graphics.Paint
 import android.graphics.Path
 import android.view.HapticFeedbackConstants
@@ -405,8 +407,30 @@ class KeyboardView(
         val ay = (height - navInset).toFloat()
         val away = if (moved(cx, cy, ax, ay) < 4f * pxPerMm) (if (leftHanded) 45.0 else 135.0)
         else Math.toDegrees(Math.atan2(-(cy - ay).toDouble(), (cx - ax).toDouble()))
-        // Always straight away from the thumb's corner, like the key arcs; labels that would leave the view are kept on screen.
-        return Fan(items, cx, cy, pxPerMm, away)
+        // Always straight away from the thumb's corner, like the key arcs; it never turns. If it would leave the view,
+        // its centre moves inward (towards the corner) just far enough, and the finger must travel before it selects.
+        val probe = Fan(items, cx, cy, pxPerMm, away)
+        val m = 1.5f * pxPerMm
+        var dx = 0f
+        var dy = 0f
+        // Keep the second ring (Aa / AA) in view too when there is one.
+        val reach = if (items.any { it.children.isNotEmpty() }) probe.outer else probe.split
+        val hi = away + probe.span / 2
+        val lo = away - probe.span / 2
+        val pts = ArrayList<Pair<Float, Float>>()
+        var a = lo
+        while (a <= hi + 0.01) {
+            pts.add(Pair(cx + (reach * Math.cos(Math.toRadians(a))).toFloat(), cy - (reach * Math.sin(Math.toRadians(a))).toFloat()))
+            a += probe.span / 8
+        }
+        var left = 0f; var right = 0f; var top = 0f; var bottom = 0f
+        for ((x, y) in pts) {
+            left = maxOf(left, m - x); right = maxOf(right, x - (width - m))
+            top = maxOf(top, m - y); bottom = maxOf(bottom, y - (ay - m))
+        }
+        dx = left - right; dy = top - bottom
+        fanOpenX = cx; fanOpenY = cy; fanArmed = false
+        return Fan(items, cx + dx, cy + dy, pxPerMm, away)
     }
 
     /** The fan of alternatives for a swipe that has paused: lift in place for the best, or move toward another. */
@@ -475,16 +499,30 @@ class KeyboardView(
         invalidate()
     }
 
+    private var fanOpenX = 0f
+    private var fanOpenY = 0f
+    private var fanArmed = false
+
+    /** Selecting starts only once the finger has travelled a little from where the fan opened (resting and jitter choose nothing). */
+    private fun armed(x: Float, y: Float): Boolean {
+        if (!fanArmed && moved(x, y, fanOpenX, fanOpenY) >= 2.5f * pxPerMm) fanArmed = true
+        return fanArmed
+    }
+
+    // The fan may have been moved inward to fit; the finger selects by how far it has moved from where it opened.
+    private fun mapX(f: Fan, x: Float) = f.cx + (x - fanOpenX)
+    private fun mapY(f: Fan, y: Float) = f.cy + (y - fanOpenY)
+
     private fun fanTouch(e: MotionEvent): Boolean {
         val f = fan ?: return true
         val idx = e.findPointerIndex(fanPointer)
         when (e.actionMasked) {
-            MotionEvent.ACTION_MOVE -> if (idx >= 0 && f.update(e.getX(idx), e.getY(idx))) {
+            MotionEvent.ACTION_MOVE -> if (idx >= 0 && armed(e.getX(idx), e.getY(idx)) && f.update(mapX(f, e.getX(idx)), mapY(f, e.getY(idx)))) {
                 if (haptics) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                 invalidate()
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> if (e.getPointerId(e.actionIndex) == fanPointer) {
-                f.update(e.getX(e.actionIndex), e.getY(e.actionIndex))
+                if (armed(e.getX(e.actionIndex), e.getY(e.actionIndex))) f.update(mapX(f, e.getX(e.actionIndex)), mapY(f, e.getY(e.actionIndex)))
                 val chosen = f.chosen()
                 val words = fanWords
                 val isWords = fanIsWords
@@ -501,87 +539,110 @@ class KeyboardView(
     }
 
     private val fanFill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val fanRing = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val fanText = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
-    private val fanBox = RectF()
+    private val fanText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        letterSpacing = 0.02f
+    }
+    private val fanTextBold = Typeface.create(Typeface.create("sans-serif-medium", Typeface.NORMAL), 700, false)
+    private val fanTextNormal = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    private val segment = Path()
+    private val segBox = RectF()
 
-    private val petal = Path()
-    private val petalBox = RectF()
-
-    /** One petal: the ring sector between [r0] and [r1] centred on [angle] (our angles: counter-clockwise, y up). */
-    private fun petalPath(f: Fan, r0: Float, r1: Float, angle: Double, width: Double) {
-        val w = (width - 3.0).toFloat() // a thin gap between neighbours
-        val start = (-(angle + w / 2.0)).toFloat() // Android measures clockwise on screen
-        petal.reset()
-        petalBox.set(f.cx - r1, f.cy - r1, f.cx + r1, f.cy + r1)
-        petal.arcTo(petalBox, start, w)
-        petalBox.set(f.cx - r0, f.cy - r0, f.cx + r0, f.cy + r0)
-        petal.arcTo(petalBox, start + w, -w)
-        petal.close()
+    /**
+     * One ring segment between radii [r0] and [r1] around [angle], [width] degrees wide. The gap to the neighbours
+     * is a constant [gap] pixels at every radius (the edges are parallel lines, not equal angles), and the
+     * corners are softened by the paint's path effect.
+     */
+    private fun segmentPath(f: Fan, r0: Float, r1: Float, angle: Double, width: Double) {
+        val d = f.gap / 2f
+        // Angular inset of the edge line at radius r: asin(d / r).
+        fun inset(r: Float) = Math.toDegrees(Math.asin((d / r).toDouble().coerceIn(0.0, 1.0)))
+        val s1 = angle - width / 2 + inset(r1); val e1 = angle + width / 2 - inset(r1)
+        val s0 = angle - width / 2 + inset(r0); val e0 = angle + width / 2 - inset(r0)
+        if (e1 <= s1 || e0 <= s0) { segment.reset(); return }
+        segment.reset()
+        fun x(r: Float, a: Double) = f.cx + (r * Math.cos(Math.toRadians(a))).toFloat()
+        fun y(r: Float, a: Double) = f.cy - (r * Math.sin(Math.toRadians(a))).toFloat()
+        segment.moveTo(x(r1, e1), y(r1, e1))
+        segBox.set(f.cx - r1, f.cy - r1, f.cx + r1, f.cy + r1)
+        segment.arcTo(segBox, (-e1).toFloat(), (e1 - s1).toFloat()) // Android angles run clockwise on screen
+        segment.lineTo(x(r0, s0), y(r0, s0))
+        segBox.set(f.cx - r0, f.cy - r0, f.cx + r0, f.cy + r0)
+        segment.arcTo(segBox, (-s0).toFloat(), -(e0 - s0).toFloat())
+        segment.close()
     }
 
-    private fun drawPetal(canvas: Canvas, f: Fan, r0: Float, r1: Float, angle: Double, width: Double, hot: Boolean, marked: Boolean) {
-        petalPath(f, r0, r1, angle, width)
-        fanFill.color = if (hot) theme.accent else theme.chip
-        fanFill.alpha = if (hot) 235 else 215
-        canvas.drawPath(petal, fanFill)
+    private fun drawSegment(canvas: Canvas, f: Fan, r0: Float, r1: Float, angle: Double, width: Double, hot: Boolean, marked: Boolean) {
+        segmentPath(f, r0, r1, angle, width)
+        // The bubble colour is the theme's high-contrast one (dark on light themes, light on dark), so segments stand out without a border.
+        fanFill.color = if (hot) theme.accent else if (marked) blend(theme.bubble, theme.accent, 0.45f) else theme.bubble
+        fanFill.alpha = if (hot) 255 else 242
+        canvas.drawPath(segment, fanFill)
         fanFill.alpha = 255
-        fanRing.color = if (hot || marked) theme.accent else (theme.chipText and 0x00FFFFFF) or 0x40000000
-        fanRing.strokeWidth = maxOf(1.5f, (if (marked) 0.5f else 0.25f) * pxPerMm)
-        canvas.drawPath(petal, fanRing)
+    }
+
+    private fun blend(a: Int, b: Int, t: Float): Int {
+        fun ch(shift: Int) = ((((a shr shift) and 0xFF) * (1 - t)) + (((b shr shift) and 0xFF) * t)).toInt()
+        return (0xFF shl 24) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
     }
 
     private fun drawFan(canvas: Canvas) {
         val f = fan ?: return
         // Dim the keys so the fan reads as one object.
         canvas.drawColor((theme.background and 0x00FFFFFF) or 0xB0000000.toInt())
-        // Petals first (a line from the centre to each label), then the labels on top.
+        fanFill.pathEffect = CornerPathEffect(1.1f * pxPerMm)
         for (i in f.items.indices) {
-            drawPetal(canvas, f, f.inner, f.itemRadius(i), f.centres[i], f.wedge, i == f.parent && f.child < 0, f.items[i].marked)
+            drawSegment(canvas, f, f.ring1Inner, f.split, f.centres[i], f.wedge, i == f.parent && f.child < 0, f.items[i].marked)
         }
         if (f.parent >= 0) {
             val kids = f.items[f.parent].children
             val cw = f.childWedge(f.parent)
             for (j in kids.indices) {
-                drawPetal(canvas, f, f.split_, f.childRadius(f.parent, j), f.childAngle(f.parent, j), cw, j == f.child, kids[j].marked)
+                drawSegment(canvas, f, f.ring2Inner, f.outer, f.childAngle(f.parent, j), cw, j == f.child, kids[j].marked)
             }
         }
-        // The centre: lifting here chooses the default.
-        fanFill.color = theme.chip; fanFill.alpha = 240
+        // The hub: lifting here chooses the default.
+        fanFill.color = theme.bubble; fanFill.alpha = 242
         canvas.drawCircle(f.cx, f.cy, f.inner, fanFill)
-        fanFill.alpha = 255
-        fanRing.color = theme.accent; fanRing.strokeWidth = maxOf(2f, 0.5f * pxPerMm)
-        canvas.drawCircle(f.cx, f.cy, f.inner, fanRing)
-        fanFill.color = theme.accent
-        canvas.drawCircle(f.cx, f.cy, 1.2f * pxPerMm, fanFill)
+        fanFill.color = theme.accent; fanFill.alpha = 255
+        canvas.drawCircle(f.cx, f.cy, 1.3f * pxPerMm, fanFill)
+        fanFill.pathEffect = null
+        val len1 = f.split - f.ring1Inner
         for (i in f.items.indices) {
-            fanLabel(canvas, f.items[i].label, f.itemX(i), f.itemY(i), i == f.parent && f.child < 0)
+            fanLabel(canvas, f.items[i].label, f.itemX(i), f.itemY(i), f.centres[i], len1, i == f.parent && f.child < 0)
         }
         if (f.parent >= 0) {
             val kids = f.items[f.parent].children
-            for (j in kids.indices) fanLabel(canvas, kids[j].label, f.childX(f.parent, j), f.childY(f.parent, j), j == f.child)
+            val len2 = f.outer - f.ring2Inner
+            for (j in kids.indices) {
+                fanLabel(canvas, kids[j].label, f.childX(f.parent, j), f.childY(f.parent, j), f.childAngle(f.parent, j), len2, j == f.child)
+            }
         }
     }
 
-    /** A label at the end of a petal, on a small plate so it reads over any key. */
-    private fun fanLabel(canvas: Canvas, label: String, x: Float, y: Float, hot: Boolean) {
-        fanText.textSize = 3.4f * pxPerMm
-        val w = maxOf(fanText.measureText(label) + 3f * pxPerMm, 8f * pxPerMm)
-        val h = 5.8f * pxPerMm
-        val m = 1.5f * pxPerMm
-        val cx = x.coerceIn(w / 2 + m, maxOf(w / 2 + m, width - w / 2 - m))
-        val bottom = (height - navInset).toFloat()
-        val cy = y.coerceIn(h / 2 + m, maxOf(h / 2 + m, bottom - h / 2 - m))
-        fanBox.set(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
-        fanFill.color = if (hot) theme.accent else theme.chip
-        canvas.drawRoundRect(fanBox, h / 2, h / 2, fanFill)
-        fanRing.color = if (hot) theme.accent else (theme.chipText and 0x00FFFFFF) or 0x55000000
-        fanRing.strokeWidth = maxOf(1.5f, 0.25f * pxPerMm)
-        canvas.drawRoundRect(fanBox, h / 2, h / 2, fanRing)
-        fanText.color = if (hot) (if (theme.dark) 0xFF10141A.toInt() else 0xFFFFFFFF.toInt()) else theme.chipText
-        fanText.isFakeBoldText = hot
-        canvas.drawText(label, cx, cy + fanText.textSize / 3, fanText)
-        fanText.isFakeBoldText = false
+    /**
+     * A label along its spoke, reading outward (turned over on the left so it is never upside down), centred in
+     * the segment with the same padding all round: it shrinks to fit rather than touching the ends.
+     */
+    private fun fanLabel(canvas: Canvas, label: String, x: Float, y: Float, angle: Double, length: Float, hot: Boolean) {
+        val pad = 2.2f * pxPerMm
+        var size = 3.5f * pxPerMm
+        fanText.typeface = if (hot) fanTextBold else fanTextNormal
+        fanText.textSize = size
+        val w = fanText.measureText(label)
+        val room = length - 2 * pad
+        if (w > room) { size *= room / w; fanText.textSize = maxOf(size, 2.2f * pxPerMm) }
+        size = fanText.textSize
+        var rot = -angle
+        rot = ((rot + 180.0) % 360.0 + 360.0) % 360.0 - 180.0
+        if (rot > 90.0 || rot < -90.0) rot += 180.0
+        fanText.color = if (hot) (if (theme.dark) 0xFF10141A.toInt() else 0xFFFFFFFF.toInt()) else theme.bubbleText
+        canvas.save()
+        canvas.translate(x, y)
+        canvas.rotate(rot.toFloat())
+        canvas.drawText(label, 0f, -(fanText.ascent() + fanText.descent()) / 2f, fanText)
+        canvas.restore()
     }
 
     private fun add(p: Press, x: Double, y: Double, t: Long) {

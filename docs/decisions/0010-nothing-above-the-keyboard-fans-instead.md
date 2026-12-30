@@ -35,3 +35,7 @@ Testing on phones shows the hold or pause time collides with normal typing, or t
 ## Look
 
 The fan is drawn as one pie, not loose chips: a centre disc (lifting there chooses the default), a petal (ring sector) from the disc out to each label, the selected petal filled with the theme accent, and the second ring in the same style. The keys behind are dimmed. Labels sit on small plates at the petal ends so they read over any key.
+
+### Look, revised (option E)
+
+Words run along their own spoke, reading outward (turned over on the left so they are never upside down). Segments are ring sectors with a constant-width gap (parallel edges), softly rounded corners and no border; they use the theme's high-contrast bubble colour with the accent for the selection, so they stand out from the keys without an outline. A medium-weight font, with the same padding all round; a long word shrinks to fit. The fan never turns: it faces straight away from the thumb's corner, and if it would leave the view its centre moves inward (selection follows how far the finger moves from where the fan opened, and starts only after 2.5 mm of travel). Prototypes: `docs/design/fan-options/`.
