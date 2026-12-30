@@ -36,7 +36,7 @@ class MainActivity : Activity() {
 
         val widthBox = EditText(this).apply {
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-            setText("%.1f".format(Prefs.screenWidthMm(this@MainActivity)))
+            setText("%.1f".format(java.util.Locale.ROOT, Prefs.screenWidthMm(this@MainActivity)))
             setSelectAllOnFocus(true)
         }
         root.addView(widthBox, LinearLayout.LayoutParams(match, wrap).apply { setMargins(pad, 0, pad, 0) })
@@ -45,7 +45,7 @@ class MainActivity : Activity() {
         root.addView(bar, LinearLayout.LayoutParams(0, (6 * resources.displayMetrics.density).toInt()).apply { setMargins(0, pad, 0, 0) })
 
         fun update(mm: Float) {
-            val screenPx = resources.displayMetrics.widthPixels
+            val screenPx = Prefs.shortSidePx(this)
             bar.layoutParams = (bar.layoutParams as LinearLayout.LayoutParams).apply { width = (30f * screenPx / mm).toInt() }
             bar.requestLayout()
         }
@@ -53,7 +53,7 @@ class MainActivity : Activity() {
 
         widthBox.addTextChangedListener(object : android.text.TextWatcher {
             override fun afterTextChanged(s: android.text.Editable?) {
-                val mm = s?.toString()?.toFloatOrNull() ?: return
+                val mm = s?.toString()?.replace(',', '.')?.toFloatOrNull() ?: return
                 if (mm in Prefs.MIN_WIDTH_MM..Prefs.MAX_WIDTH_MM) {
                     Prefs.setScreenWidthMm(this@MainActivity, mm)
                     update(mm)

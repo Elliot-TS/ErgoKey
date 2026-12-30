@@ -10,13 +10,19 @@ import android.content.Context
 object Prefs {
     private const val FILE = "ergokey"
     private const val SCREEN_WIDTH_MM = "screen_width_mm"
-    const val MIN_WIDTH_MM = 40f
+    const val MIN_WIDTH_MM = 53f
     const val MAX_WIDTH_MM = 200f
 
     /** What Android claims, used until the user calibrates. */
     fun reportedScreenWidthMm(context: Context): Float {
         val m = context.resources.displayMetrics
-        return m.widthPixels / (m.xdpi / 25.4f)
+        return shortSidePx(context) / (m.xdpi / 25.4f)
+    }
+
+    /** The screen's short side in pixels: the width in portrait, whatever the rotation. */
+    fun shortSidePx(context: Context): Int {
+        val m = context.resources.displayMetrics
+        return minOf(m.widthPixels, m.heightPixels)
     }
 
     fun screenWidthMm(context: Context): Float {

@@ -84,7 +84,7 @@ class KeyboardView(
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        pxPerMm = MeasureSpec.getSize(widthMeasureSpec) / screenMm
+        pxPerMm = Prefs.shortSidePx(context) / screenMm
         val h = ((hiMm - loMm) * pxPerMm).toInt() + navInset
         setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), h)
     }
