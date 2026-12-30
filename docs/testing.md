@@ -36,3 +36,7 @@ Until a real recording is approved, decoder accuracy is checked on synthetic swi
 A CI job (GitHub Actions) runs core tests and lint on every pull request, then the Android build once M1 lands. `main` must stay green.
 
 Android unit tests (`./gradlew :app:testDebugUnitTest`) cover the field rules in `FieldKindTest`: swipe and suggestions are off in every password kind, in no-learning and no-suggestions fields and in unknown fields, and auto-spacing words are off in email, URL, number and phone fields. CI also fails on any logging call apart from the two load-failure messages.
+
+## Decode time
+
+`cargo test --release -p ergokey-core --test decode_timing -- --ignored --nocapture` times the decoder on 3,000 synthetic swipes per keyboard and prints the slowest words. Before early rejection (December 2026) the 12-key board took 24 ms on average and up to 68 ms on a PC, several times that on a phone; the decoder now skips a word as soon as its cost cannot get below the worst of the candidates held (the result is the same), and takes about 2 ms on average and 8 ms at most on the same PC. Run it again after any change to the decoder.
