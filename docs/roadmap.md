@@ -4,7 +4,7 @@ Kanban-style: one milestone in progress at a time, each ending in something the 
 
 Order follows the **tracer bullet** idea: get a thin, real slice through every layer first ([principles](principles.md)).
 
-**Order: M0, M1, M2, M4, M5, M3, M8, M6, M7.** Adjust to Fit (M3) comes after Dart polish (M5), and the character mapping editor (M8) comes before onboarding and the tutorial (M6); IDs stay as they are so commits and issues keep their meaning. Security work ([security.md](security.md), decision 0007) is part of M2 and M4, not a later phase.
+**Order: M0, M1, M2, M4, M5, M3, M8, M6, M9, M7.** Adjust to Fit (M3) comes after Dart polish (M5), the character mapping editor (M8) comes before onboarding and the tutorial (M6), and the design pass (M9) comes after every screen exists and before the beta (M7); IDs stay as they are so commits and issues keep their meaning. Security work ([security.md](security.md), decision 0007) is part of M2 and M4, not a later phase.
 
 ## M0. Foundations
 *Done when: the repo builds and tests run empty on CI.*
@@ -58,7 +58,7 @@ Order follows the **tracer bullet** idea: get a thin, real slice through every l
 *Done when: scale, position and rotation can be set by hand and are respected by typing.*
 - M3-1 Core `Transform` with round-trip and property tests *(done: plus matrices, translation and `fitted`, which brings any fit into its limits: scale 0.5 to 2, keys at least 4.5 mm, turn at most 90° either way, every key of every layer on the screen; applying it twice changes nothing more)*
 - M3-2 Shared renderer used by keyboard and fit screen *(done: the fit screen is the keyboard view in `fitMode`; both draw through `Engine.fitMatrix`, and touches take `fitInverseMatrix` back to layout millimetres before the core sees them)*
-- M3-3 Fit screen: drag, pinch, rotate; pivot toggle (corner/centre); clamping; reset *(done: one finger drags, two fingers resize and turn, the keys' real size in millimetres is shown; there are no sliders)*
+- M3-3 Fit screen: drag, pinch, rotate; two fingers keep their keyboard points under them (scale and turn about the fingers' midpoint); clamping; reset *(done: one finger drags, two fingers resize and turn, the keys' real size in millimetres is shown; there are no sliders)*
 - M3-4 Per-hand fit storage *(done: four numbers per hand in private settings; missing or non-finite values mean no fit)*
 
 The dart distance stays the same physical distance whatever the size: the core divides its threshold by the fit scale. The preview and hint angles turn with the keyboard. Still to check by hand on a phone: turning a keyboard far from upright, and the left hand's fit.
@@ -76,6 +76,14 @@ Needs M2-10 and M2-11. Not a shape editor: keys never move.
 - M6-1 Enable and select steps with detection and resume
 - M6-2 Privacy notice and licences screen (wordfreq CC BY-SA attribution)
 - M6-3 Tutorial and practice area generated from the active layout
+
+## M9. Design pass: polished, not stock Android and not machine-made
+*Done when: the app's screens (settings, keyboard picker, fit, mapping editor, tutorial, the keyboard itself and its fans) share one deliberate visual language that a designer would not call stock Material or generic AI output, checked against the research below.* Runs after M6, so every screen exists, and before the beta (M7).
+- M9-1 Research, written up as a short design note in `docs/research/`: established principles of good UI and UX (hierarchy, spacing rhythm, type scale, colour and contrast, motion, feedback, affordance, consistency, accessibility, designing for one-thumb use and small touch targets), and what people have written about the tells of an "AI-generated" or template look (for example: uniform rounded cards and soft shadows everywhere, default fonts and spacing, gradient accents, emoji or icon-per-row decoration, over-explained copy, symmetrical layouts with no point of view) alongside the tells of an unstyled stock Android app (default toggles, sliders and buttons, the stock list and dialog look, default type). Cite sources.
+- M9-2 Audit: screenshot every screen on the emulator in each theme and mark where each tell appears; list what is generic and what is ours.
+- M9-3 Direction: pick a visual identity from the product itself (the arc-grid, real millimetres, one thumb): a type pairing, a spacing scale, a small set of shapes and a restrained palette per theme, custom controls instead of the stock ones, empty and loading states, short plain copy. Record it as a decision.
+- M9-4 Apply: restyle the settings, picker, fit, mapping and tutorial screens, the keys, and the fans to the direction; one shared set of components (`Ui.kt`).
+- M9-5 Check: contrast and text-size tests per theme, a screenshot review with a fresh pair of eyes (a subagent plus the owner), and no loss of the privacy and security rules.
 
 ## M7. Beta
 - M7-1 Release build, signing, versioning, Gradle dependency verification

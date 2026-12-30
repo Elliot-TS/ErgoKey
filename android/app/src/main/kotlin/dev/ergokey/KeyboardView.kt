@@ -77,7 +77,6 @@ class KeyboardView(
     /** The fit screen: the view fills its parent, has nothing above the keys, and touches move the keyboard. */
     var fitMode = false
     var onFitChanged: ((Fit) -> Unit)? = null
-    var pivotCentre = false
 
     private var fwd = engine.fitMatrix(fitIdentity(), false).toDoubleArray()
     private var inv = engine.fitInverseMatrix(fitIdentity(), false).toDoubleArray()
@@ -725,24 +724,30 @@ class KeyboardView(
         return true
     }
 
+    /**
+     * Move, resize and turn the keyboard so the fingers stay on the same points of it, as on a map. With two fingers the
+     * keyboard turns and scales about the point of it that lies under the middle of the fingers' old positions, then
+     * follows the middle; that similarity maps both old finger positions exactly onto the new ones (limits aside).
+     */
     private fun adjust(old: FloatArray, n: Int) {
         var f = fit
-        if (n == 2) {
-            val pivot = engine.fitPivot(leftHanded, pivotCentre)
-            val v0x = devX(old[2]) - devX(old[0]); val v0y = devY(old[3]) - devY(old[1])
-            val v1x = devX(fp[2]) - devX(fp[0]); val v1y = devY(fp[3]) - devY(fp[1])
-            val l0 = Math.hypot(v0x, v0y); val l1 = Math.hypot(v1x, v1y)
-            if (l0 > 1.0 && l1 > 1.0) {
-                f = fitScaledAbout(f, pivot[0], pivot[1], f.scale * l1 / l0)
-                var turn = Math.toDegrees(Math.atan2(v1y, v1x) - Math.atan2(v0y, v0x))
-                if (turn > 180) turn -= 360 else if (turn <= -180) turn += 360
-                f = fitRotatedAbout(f, pivot[0], pivot[1], f.rotationDeg + turn)
-            }
-        }
         val ox = (0 until n).sumOf { devX(old[it * 2]) } / n
         val oy = (0 until n).sumOf { devY(old[it * 2 + 1]) } / n
         val nx = (0 until n).sumOf { devX(fp[it * 2]) } / n
         val ny = (0 until n).sumOf { devY(fp[it * 2 + 1]) } / n
+        if (n == 2) {
+            val v0x = devX(old[2]) - devX(old[0]); val v0y = devY(old[3]) - devY(old[1])
+            val v1x = devX(fp[2]) - devX(fp[0]); val v1y = devY(fp[3]) - devY(fp[1])
+            val l0 = Math.hypot(v0x, v0y); val l1 = Math.hypot(v1x, v1y)
+            if (l0 > 1.0 && l1 > 1.0) {
+                // The anchor-frame point now under the old midpoint of the fingers.
+                val (px, py) = FitMath.anchorPointUnder(f.scale, f.rotationDeg, f.offsetX, f.offsetY, ox, oy)
+                f = fitScaledAbout(f, px, py, f.scale * l1 / l0)
+                var turn = Math.toDegrees(Math.atan2(v1y, v1x) - Math.atan2(v0y, v0x))
+                if (turn > 180) turn -= 360 else if (turn <= -180) turn += 360
+                f = fitRotatedAbout(f, px, py, f.rotationDeg + turn)
+            }
+        }
         fit = fitTranslated(f, nx - ox, ny - oy)
         onFitChanged?.invoke(fit)
     }

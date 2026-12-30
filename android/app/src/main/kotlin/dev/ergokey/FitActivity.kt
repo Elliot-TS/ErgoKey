@@ -54,13 +54,6 @@ class FitActivity : Activity() {
             text = "One finger moves the keyboard. Two fingers resize and turn it."
             textSize = 12f; setTextColor(Prefs.theme(this@FitActivity).textDim)
         }
-        val pivot = Button(this).apply {
-            text = "Turn about: corner"
-            setOnClickListener {
-                keyboard.pivotCentre = !keyboard.pivotCentre
-                text = if (keyboard.pivotCentre) "Turn about: centre" else "Turn about: corner"
-            }
-        }
         val reset = Button(this).apply {
             text = "Reset"
             setOnClickListener { keyboard.fit = fitIdentity(); refresh() }
@@ -68,7 +61,7 @@ class FitActivity : Activity() {
         val done = Button(this).apply { text = "Done"; setOnClickListener { finish() } }
         val buttons = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            addView(pivot); addView(reset); addView(done)
+            ; addView(reset); addView(done)
         }
         val top = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
