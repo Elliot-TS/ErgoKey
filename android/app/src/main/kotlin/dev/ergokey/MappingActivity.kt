@@ -175,10 +175,13 @@ class MappingActivity : Activity() {
             .create().also { it.show(); it.window?.decorView?.filterTouchesWhenObscured = true; it.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus() }
     }
 
-    private fun freeId(): String? = (1..LayoutStore.MAX_USER_MAPPINGS).map { "user-$it" }.firstOrNull { id -> editor.mappings().none { it.id == id } }
+    private fun freeId(): String? {
+        val used = LayoutStore.usedUserSlots(this, layout)
+        return (1..LayoutStore.MAX_USER_MAPPINGS).filter { it !in used }.map { "user-$it" }.firstOrNull { id -> editor.mappings().none { it.id == id } }
+    }
 
     private fun copy(name: String) {
-        val id = freeId() ?: run { info("Too many mappings", "You can keep up to ${LayoutStore.MAX_USER_MAPPINGS} of your own. Delete one first."); return }
+        val id = freeId() ?: run { info("Too many mappings", "A keyboard can hold up to ${LayoutStore.MAX_USER_MAPPINGS} mappings in all. Delete one of yours first."); return }
         try {
             editor.duplicate(mapping, id, name.trim().ifEmpty { "My mapping" })
             mapping = id
@@ -197,9 +200,10 @@ class MappingActivity : Activity() {
             .setTitle("Delete “${nameOf(mapping)}”?")
             .setPositiveButton("Delete") { _, _ ->
                 try {
-                    editor.remove(mapping)
-                    if (Prefs.mapping(this, layout) == mapping) Prefs.setMapping(this, layout, "")
-                    persist()
+                    val gone = mapping
+                    editor.remove(gone)
+                    if (Prefs.mapping(this, layout) == gone) Prefs.setMapping(this, layout, "")
+                    slotOf(gone)?.let { LayoutStore.saveUserMapping(this, layout, it, null) }
                     mapping = editor.defaultMapping()
                 } catch (e: Exception) { info("Cannot delete", e.message ?: "") }
                 refresh()
@@ -208,15 +212,13 @@ class MappingActivity : Activity() {
             .create().also { it.show(); it.window?.decorView?.filterTouchesWhenObscured = true; it.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus() }
     }
 
-    /** Write every `user-N` mapping to its small file (and remove the files of deleted ones). */
-    private fun persist() {
-        val files = HashMap<Int, String>()
-        for (m in editor.mappings()) {
-            val n = USER.matchEntire(m.id)?.groupValues?.get(1)?.toIntOrNull() ?: continue
-            val f = editor.mappingFile(m.id)
-            if (f.isNotEmpty()) files[n] = f
-        }
-        LayoutStore.saveUserMappings(this, layout, files)
+    private fun slotOf(id: String): Int? = USER.matchEntire(id)?.groupValues?.get(1)?.toIntOrNull()
+
+    /** Write one user mapping to its small file (only that one; other slots are never touched). */
+    private fun persist(id: String = mapping) {
+        val n = slotOf(id) ?: return
+        val f = editor.mappingFile(id)
+        if (f.isNotEmpty()) LayoutStore.saveUserMapping(this, layout, n, f)
     }
 
     private fun askName(initial: String, title: String, then: (String) -> Unit) {
@@ -255,7 +257,7 @@ class MappingActivity : Activity() {
     }
 
     private fun info(title: String, message: String) {
-        AlertDialog.Builder(this).setTitle(title).setMessage(message).setPositiveButton("OK", null).show()
+        AlertDialog.Builder(this).setTitle(title).setMessage(message).setPositiveButton("OK", null).create().also { it.show(); it.window?.decorView?.filterTouchesWhenObscured = true }
     }
 
     private fun arrow(deg: Double): String {

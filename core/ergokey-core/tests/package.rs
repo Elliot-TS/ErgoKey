@@ -252,3 +252,13 @@ fn hostile_edits_are_refused() {
     assert!(pkg.mappings.len() <= MAX_MAPPINGS);
     assert!(pkg.remove_mapping("abc").is_err()); // the default stays
 }
+
+#[test]
+fn dead_key_marks_are_not_flattened_by_an_edit() {
+    let json = V2.replace(
+        r#""a2":{"tap":"b"}"#,
+        r#""a2":{"tap":{"accent":"`","text":"a"}}"#,
+    );
+    let mut pkg = Package::parse(&json).unwrap();
+    assert!(pkg.set_label("abc", "base", "a2", None, "x").is_err());
+}

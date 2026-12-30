@@ -725,9 +725,9 @@ impl Package {
             None => &mut e.tap,
             Some(i) => &mut e.darts[i],
         };
-        if matches!(target, Label::Action(_)) {
+        if matches!(target, Label::Action(_) | Label::Accent { .. }) {
             return Err(LayoutError::Invalid(
-                "a key that does an action cannot be changed".into(),
+                "a key that does an action or types a dead-key mark cannot be changed".into(),
             ));
         }
         *target = label;

@@ -1302,7 +1302,7 @@ fn slot(layout: &Layout, l: &Label, angle: f64) -> EditSlot {
             Label::Accent { text, .. } => shown(text),
             other => caption(layout, other),
         },
-        fixed: matches!(l, Label::Action(_)),
+        fixed: matches!(l, Label::Action(_) | Label::Accent { .. }),
     }
 }
 

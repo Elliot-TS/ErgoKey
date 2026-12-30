@@ -59,22 +59,22 @@ object LayoutStore {
     fun userMappings(context: Context, layout: String): List<String> =
         userFiles(context, layout).mapNotNull { (_, f) -> try { f.inputStream().use { readBounded(it) } } catch (e: java.io.IOException) { null } }
 
-    /** Replace the user's mappings for a keyboard by the given files, `user-N` ids only; at most [MAX_USER_MAPPINGS]. */
-    fun saveUserMappings(context: Context, layout: String, files: Map<Int, String>) {
-        if (!isKnown(context, layout)) return
+    /** Slots (1 to 8) that have a file, whether or not the core accepts it, so a new copy never takes one over. */
+    fun usedUserSlots(context: Context, layout: String): Set<Int> = userFiles(context, layout).map { it.first }.toSet()
+
+    /** Write or (with null) remove one user mapping file; touches no other slot. */
+    fun saveUserMapping(context: Context, layout: String, n: Int, text: String?) {
+        if (!isKnown(context, layout) || n !in 1..MAX_USER_MAPPINGS) return
         val d = File(context.filesDir, "mappings")
         d.mkdirs()
-        for (n in 1..MAX_USER_MAPPINGS) {
-            val f = mapFile(context, layout, n)
-            val text = files[n]
-            if (text == null) { f.delete(); continue }
-            if (text.length > MAX_BYTES) continue
-            val tmp = File(d, "$layout.$n.tmp")
-            try {
-                tmp.outputStream().use { it.write(text.toByteArray(Charsets.UTF_8)); it.fd.sync() }
-                if (!tmp.renameTo(f)) tmp.delete()
-            } catch (e: Exception) { tmp.delete() }
-        }
+        val f = mapFile(context, layout, n)
+        if (text == null) { f.delete(); return }
+        if (text.length > MAX_BYTES) return
+        val tmp = File(d, "$layout.$n.tmp")
+        try {
+            tmp.outputStream().use { it.write(text.toByteArray(Charsets.UTF_8)); it.fd.sync() }
+            if (!tmp.renameTo(f)) tmp.delete()
+        } catch (e: Exception) { tmp.delete() }
         synchronized(mapsCache) { mapsCache.remove(layout) }
     }
 
@@ -83,7 +83,8 @@ object LayoutStore {
         synchronized(mapsCache) { mapsCache.remove(layout) }
     }
 
-    private fun userStamp(context: Context, layout: String): Long =
+    /** Changes whenever the user's mapping files for a keyboard change; the keyboard service compares it to reload. */
+    fun userStamp(context: Context, layout: String): Long =
         userFiles(context, layout).sumOf { (n, f) -> f.lastModified() + n * 31L + f.length() }
 
     /** An engine for a layout with the chosen mapping (the file's default if that is gone); throws if the layout is unusable. */
