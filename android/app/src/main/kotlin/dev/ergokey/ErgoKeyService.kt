@@ -178,15 +178,11 @@ class ErgoKeyService : InputMethodService() {
         val two = Prefs.twoSpaces(this)
         val before = currentInputConnection?.getTextBeforeCursor(if (two) 3 else 2, 0)?.toString().orEmpty()
         val c = before.lastOrNull() ?: return ""
-        if (c.isWhitespace()) {
-            // With two spaces after a sentence, a lone space after its end gets the second one.
-            val n = before.length
-            return if (two && c == ' ' && n >= 2 && before[n - 2] in SENTENCE_END && (n < 3 || !before[n - 3].isWhitespace())) " " else ""
-        }
+        if (c.isWhitespace()) return "" // a lone space after a full stop is an abbreviation: leave it
         val sp = if (two && c in SENTENCE_END) "  " else " "
         if (c == '"' || c == '\'') {
             val prev = before.dropLast(1).lastOrNull()
-            return if (prev != null && !prev.isWhitespace() && prev !in NO_SPACE_AFTER) " " else ""
+            return if (prev != null && !prev.isWhitespace() && prev !in NO_SPACE_AFTER) (if (two && prev in SENTENCE_END) "  " else " ") else ""
         }
         return if (c !in NO_SPACE_AFTER) sp else ""
     }
