@@ -89,12 +89,13 @@ The layout file is never modified; fit lives in settings. Maths: [architecture Â
 ## 6. Layouts
 
 - **Bundled presets** (read-only): QWERTY, 12-key dart.
-- **Saved layouts:** the list shows name and picture. Actions: select, rename, duplicate, delete, export JSON. Presets cannot be edited or deleted; "duplicate" makes an editable-name copy.
+- **Library:** keyboards are grouped as *Presets*, *Mine* (copies) and *Imported*, each with a small picture of its shape and a search box for when the list is long. Choosing a keyboard is one step; choosing a *mapping* for it (what the keys type) is a second step. Actions: select, rename, duplicate, delete, export. Presets cannot be edited or deleted; "duplicate" makes a copy that can be renamed. Data model: decision 0009.
 - **Import** from a `thumb-keyboard` v1 JSON file (file picker) or pasted text. Import **validates before saving** and shows a plain report:
   - **Errors (refuse):** malformed JSON, wrong format/version, missing fields, duplicate or overlapping keys, unknown action names, key centres outside the allowed area.
   - **Warnings (allow, flag):** two dart directions on a key less than 30Â° apart, keys partly off a typical screen, no space or backspace reachable, letters of the alphabet unreachable.
 - The active layout and the saved list persist across restarts.
-- Switching layout keeps the user's fit settings.
+- The **fit belongs to the keyboard and the hand**: each keyboard remembers its own fit. Switching only the mapping keeps the fit. Other settings are app-wide.
+- A **character mapping editor** (roadmap M8) changes what keys type, never where they are.
 
 ## 7. Tutorial and practice
 
