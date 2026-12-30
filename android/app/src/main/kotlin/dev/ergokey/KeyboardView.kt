@@ -124,8 +124,15 @@ class KeyboardView(
         invalidate()
     }
 
-    private val chipPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF2A3038.toInt() }
-    private val chipTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFE8EAED.toInt() }
+    private val chipPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val chipTextPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x33000000 }
+    private val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+
+    /** Colours; changing it repaints. */
+    var theme: Theme = Themes.midnight
+        set(value) { field = value; applyTheme(); invalidate() }
 
     /** Swiping words is allowed (off in password and no-learning fields). */
     var strokesEnabled = false
@@ -142,14 +149,13 @@ class KeyboardView(
     private fun keys(): List<KeyView> = keyCache.getOrPut(layer) { engine.keys(layer) }
     private fun diameter(): Double = diameterCache.getOrPut(layer) { engine.keyDiameter(layer) }
 
-    private val keyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF3A3F47.toInt() }
+    private val keyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     /** Password field: keys do not light up, so a screen recording shows nothing about what is typed. */
     var secure = false
         set(value) { field = value; invalidate() }
 
-    private val pressedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF6C7A89.toInt() }
+    private val pressedPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFFFFFFFF.toInt()
         textAlign = Paint.Align.CENTER
     }
 
@@ -217,6 +223,15 @@ class KeyboardView(
 
     // Layout millimetres and pixels, through the fit.
     private fun toPxX(x: Double, y: Double) = pxX(fwd[0] * x + fwd[2] * y + fwd[4])
+    private fun applyTheme() {
+        val t = theme
+        keyPaint.color = t.key; pressedPaint.color = t.keyLit; rimPaint.color = t.keyRim
+        textPaint.color = t.keyText; chipPaint.color = t.chip; chipTextPaint.color = t.chipText
+        accentPaint.color = t.accent; trailPaint.color = t.trail
+        bubblePaint.color = t.bubble; bubbleText.color = t.bubbleText
+        shadowPaint.color = if (t.dark) 0x55000000 else 0x22000000
+    }
+
     private fun toPxY(x: Double, y: Double) = pxY(fwd[1] * x + fwd[3] * y + fwd[5])
     private fun toMmX(px: Float, py: Float): Double {
         val dx = devX(px); val dy = devY(py)
@@ -228,16 +243,22 @@ class KeyboardView(
     }
 
     override fun onDraw(canvas: Canvas) {
-        canvas.drawColor(0xFF1B1E23.toInt())
+        canvas.drawColor(theme.background)
         val radius = (diameter() / 2 * pxPerMm * eff.scale).toFloat()
         textPaint.textSize = radius * 0.9f
+        rimPaint.strokeWidth = maxOf(1f, radius * 0.05f)
+        accentPaint.strokeWidth = maxOf(1.5f, radius * 0.09f)
         val pressed = HashSet<Int>()
         for (i in 0 until presses.size()) pressed.add(presses.valueAt(i).key)
         keys().forEachIndexed { i, k ->
             val cx = toPxX(k.x, k.y)
             val cy = toPxY(k.x, k.y)
             val lit = (!secure && i in pressed) || (!secure && shifted && k.label == "\u21E7")
-            canvas.drawCircle(cx, cy, radius * 0.97f, if (lit) pressedPaint else keyPaint)
+            val shaded = radius * 0.97f
+            canvas.drawCircle(cx, cy + radius * 0.07f, shaded, shadowPaint)
+            canvas.drawCircle(cx, cy, shaded * (if (lit) 1.03f else 1f), if (lit) pressedPaint else keyPaint)
+            canvas.drawCircle(cx, cy, shaded * (if (lit) 1.03f else 1f), rimPaint)
+            if (!secure && shifted && k.label == "\u21E7") canvas.drawCircle(cx, cy, shaded * 0.86f, accentPaint)
             if (showHints) drawHints(canvas, k, cx, cy, radius)
             val label = if (shifted && k.label.length == 1) k.label.uppercase() else k.label
             // A caption wider than the key (an imported layout's word) shrinks to fit.
@@ -381,7 +402,6 @@ class KeyboardView(
     }
 
     private val trailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xCC9AB6D1.toInt()
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
@@ -402,9 +422,8 @@ class KeyboardView(
         }
     }
 
-    private val bubblePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFEAF1F8.toInt() }
+    private val bubblePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val bubbleText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFF14181E.toInt()
         textAlign = Paint.Align.CENTER
     }
 
@@ -439,10 +458,20 @@ class KeyboardView(
             val d = (diameter() * pxPerMm * eff.scale).toFloat()
             bubbleText.textSize = d * 0.6f
             val w = minOf(width.toFloat(), maxOf(d * 1.1f, bubbleText.measureText(text) + d * 0.5f))
-            val cx = toPxX(p.xs[n - 1], p.ys[n - 1]).coerceIn(w / 2, maxOf(w / 2, width - w / 2))
-            // Above the finger, but never over the candidate band; below the finger if there is no room.
-            var cy = toPxY(p.xs[n - 1], p.ys[n - 1]) - d * 1.4f
-            if (cy - d * 0.55f < bandPx()) cy = toPxY(p.xs[n - 1], p.ys[n - 1]) + d * 1.4f
+            // The thumb comes from the corner it is anchored to, so the part of the screen just past a key,
+            // seen from that corner, is the part the thumb does not cover: put the bubble there.
+            val key = keys()[p.key]
+            val kx = toPxX(key.x, key.y)
+            val ky = toPxY(key.x, key.y)
+            val ax = if (leftHanded) 0f else width.toFloat()
+            val ay = (height - navInset).toFloat()
+            var rx = kx - ax
+            var ry = ky - ay
+            val len = Math.hypot(rx.toDouble(), ry.toDouble()).toFloat()
+            if (len < 1f) { rx = 0f; ry = -1f } else { rx /= len; ry /= len }
+            val reach = d * 1.45f
+            val cx = (kx + rx * reach).coerceIn(w / 2, maxOf(w / 2, width - w / 2))
+            val cy = (ky + ry * reach).coerceAtLeast(d * 0.55f)
             val r = RectF(cx - w / 2, cy - d * 0.55f, cx + w / 2, cy + d * 0.55f)
             canvas.drawRoundRect(r, d / 4, d / 4, bubblePaint)
             canvas.drawText(text, cx, cy + bubbleText.textSize / 3, bubbleText)
@@ -503,8 +532,6 @@ class KeyboardView(
     }
 
     private val hintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
-    private val hintLetter = 0xFFE3E9F2.toInt()
-    private val hintSymbol = 0xFF8FB0DC.toInt()
 
     /**
      * What each dart types, as plain characters set toward its direction inside the key (letters
@@ -522,7 +549,7 @@ class KeyboardView(
             var text = Hints.shorten(d.label)
             if (shifted && text.codePointCount(0, text.length) == 1) text = text.uppercase()
             if (text.isBlank() || text == "\u00B7") continue // actions without a glyph (cursor moves) show nothing
-            hintPaint.color = if (text.codePointAt(0).let { Character.isLetter(it) }) hintLetter else hintSymbol
+            hintPaint.color = if (text.codePointAt(0).let { Character.isLetter(it) }) theme.hintLetter else theme.hintSymbol
             hintPaint.textSize = size
             val wide = hintPaint.measureText(text)
             val cap = radius * (if (Math.abs(ux) > 0.7f) 0.55f else 0.75f) // sideways darts have less room
@@ -531,4 +558,7 @@ class KeyboardView(
             canvas.drawText(text, cx + ux * dist, cy + uy * dist + hintPaint.textSize / 3, hintPaint)
         }
     }
+
+    // Last, so every paint above exists first.
+    init { applyTheme() }
 }
