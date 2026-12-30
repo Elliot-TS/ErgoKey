@@ -102,6 +102,14 @@ object Prefs {
     fun autoCapitalise(context: Context) = prefs(context).getBoolean("auto_caps", true)
     fun setAutoCapitalise(context: Context, v: Boolean) = prefs(context).edit().putBoolean("auto_caps", v).apply()
 
+    /** Whether a dead-key mark (` ´ ^ ~ ¨ and so on) may decorate the letter before it. Off: a mark always types as itself. */
+    fun decorations(context: Context) = prefs(context).getBoolean("decorations", true)
+    fun setDecorations(context: Context, v: Boolean) = prefs(context).edit().putBoolean("decorations", v).apply()
+
+    /** Whether a mark typed after a letter and a space replaces that space (letter, space, mark gives the letter and the mark side by side). */
+    fun markEatsSpace(context: Context) = prefs(context).getBoolean("mark_eats_space", true)
+    fun setMarkEatsSpace(context: Context, v: Boolean) = prefs(context).edit().putBoolean("mark_eats_space", v).apply()
+
     fun swipeTyping(context: Context) = prefs(context).getBoolean("swipe_typing", true)
     fun setSwipeTyping(context: Context, v: Boolean) = prefs(context).edit().putBoolean("swipe_typing", v).apply()
 
