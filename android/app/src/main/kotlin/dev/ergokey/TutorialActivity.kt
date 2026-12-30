@@ -5,6 +5,7 @@ import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsetsController
 import android.widget.EditText
@@ -19,7 +20,7 @@ import uniffi.ergokey_ffi.Engine
  * text is looked at here to move to the next step and is never saved, logged or sent anywhere.
  */
 class TutorialActivity : Activity() {
-    private class Step(val title: String, val body: String, val done: (String) -> Boolean)
+    private class Step(val title: String, val body: String, val done: ((String) -> Boolean)?)
 
     private lateinit var ui: Ui
     private lateinit var theme: Theme
@@ -29,7 +30,7 @@ class TutorialActivity : Activity() {
     private lateinit var field: EditText
     private var steps: List<Step> = emptyList()
     private var index = 0
-    private var baseline = 0
+    private lateinit var skip: android.widget.Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -49,6 +50,8 @@ class TutorialActivity : Activity() {
         count = ui.text("", 12f, theme.accent, true)
         heading = ui.text("", 20f, theme.text, true)
         body = ui.text("", 15f, theme.textDim)
+        heading.isAccessibilityHeading = true
+        card.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         card.addView(count)
         card.addView(heading, ui.lp(top = 4))
         card.addView(body, ui.lp(top = 6))
@@ -59,6 +62,8 @@ class TutorialActivity : Activity() {
             textSize = 20f
             backgroundTintList = android.content.res.ColorStateList.valueOf(theme.accent)
             isSaveEnabled = false // never kept in saved state
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+            contentDescription = "Practice field"
             addTextChangedListener(object : TextWatcher {
                 override fun afterTextChanged(s: Editable?) = check()
                 override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
@@ -69,7 +74,8 @@ class TutorialActivity : Activity() {
         col.addView(
             LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
-                addView(ui.button("Skip step") { next() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = ui.dp(8) })
+                skip = ui.button("Skip step") { next() }
+                addView(skip, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = ui.dp(8) })
                 addView(ui.button("Done") { finish() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             },
         )
@@ -116,9 +122,9 @@ class TutorialActivity : Activity() {
         val word = listOf("the", "and", "you").firstOrNull { w -> w.all { it.toString() in have } }
         if (word != null) {
             out.add(Step("Swipe a word", "Without lifting, drag your thumb across the keys of “$word” in order, then lift. A slow, steady move is a word; a quick move is a flick. Suggestions appear if the word list knows it.") { it.contains(word, true) })
-            out.add(Step("Fix a wrong word", "If the wrong word came out, hold a space key until a menu opens around your thumb, then slide to a better word. Try it now, or skip.") { false })
+            out.add(Step("Fix a wrong word", "If the wrong word came out, hold a space key until a menu opens around your thumb, then slide to a better word. Try it now, or skip.", null))
         }
-        out.add(Step("Hold space for the menu", "Hold a space key. The menu offers Fit, to move and turn the keyboard to suit your thumb, and Settings. You can always reach them from the ErgoKey app too.") { false })
+        out.add(Step("Hold space for the menu", "Hold a space key. The menu offers Fit, to move and turn the keyboard to suit your thumb, and Settings. You can always reach them from the ErgoKey app too.", null))
         return out
     }
 
@@ -129,19 +135,21 @@ class TutorialActivity : Activity() {
         }
         if (index >= steps.size) {
             count.text = "All done"; heading.text = "You are set"; body.text = "Adjust the fit from the ErgoKey app or the space-key menu whenever your grip changes."
+            skip.visibility = View.GONE
             return
         }
         val s = steps[index]
         count.text = "STEP ${index + 1} OF ${steps.size}"
         heading.text = s.title
         body.text = s.body
-        baseline = field.text?.length ?: 0
+        skip.text = if (s.done == null) "Next" else "Skip step"
+        field.setText("") // each step starts with an empty field, so the check looks at what this step typed
     }
 
     private fun check() {
         if (index >= steps.size) return
-        val text = field.text?.toString().orEmpty()
-        if (text.length > baseline && steps[index].done(text.substring(baseline))) next()
+        val done = steps[index].done ?: return
+        if (done(field.text?.toString().orEmpty())) next()
     }
 
     private fun next() {
