@@ -42,6 +42,10 @@ class KeyboardView(
     private fun diameter(): Double = diameterCache.getOrPut(layer) { engine.keyDiameter(layer) }
 
     private val keyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF3A3F47.toInt() }
+    /** Password field: keys do not light up, so a screen recording shows nothing about what is typed. */
+    var secure = false
+        set(value) { field = value; invalidate() }
+
     private val pressedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF6C7A89.toInt() }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFFFFFFFF.toInt()
@@ -103,7 +107,7 @@ class KeyboardView(
         keys().forEachIndexed { i, k ->
             val cx = toPxX(k.x)
             val cy = toPxY(k.y)
-            canvas.drawCircle(cx, cy, radius * 0.97f, if (i in pressed) pressedPaint else keyPaint)
+            canvas.drawCircle(cx, cy, radius * 0.97f, if (!secure && i in pressed) pressedPaint else keyPaint)
             canvas.drawText(k.label, cx, cy + textPaint.textSize / 3, textPaint)
         }
     }

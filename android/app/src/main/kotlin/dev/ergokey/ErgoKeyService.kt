@@ -13,6 +13,7 @@ import java.text.Normalizer
 /** The system keyboard. Decisions about touches live in the Rust core; this commits text. */
 class ErgoKeyService : InputMethodService() {
     private var shift = false
+    private var field = FieldKind.DEFAULT
     private var view: KeyboardView? = null
 
     private fun loadEngine(name: String): Engine? = try {
@@ -30,6 +31,8 @@ class ErgoKeyService : InputMethodService() {
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         view?.setScreenWidthMm(Prefs.screenWidthMm(this))
+        field = FieldKind.of(info)
+        view?.secure = field.secure
         if (!restarting) {
             shift = false
             view?.resetLayer()
@@ -72,12 +75,9 @@ class ErgoKeyService : InputMethodService() {
     }
 
     private fun backspace() {
-        val ic = currentInputConnection ?: return
-        if (!ic.getSelectedText(0).isNullOrEmpty()) {
-            ic.commitText("", 1)
-        } else {
-            ic.deleteSurroundingText(1, 0)
-        }
+        // A real delete key press: the editor deletes the selection, or one whole character
+        // (emoji included). The keyboard never reads the selected text.
+        sendDownUp(KeyEvent.KEYCODE_DEL)
     }
 
     /** Combine the mark with a preceding letter if they form one character, else insert the mark's text. */

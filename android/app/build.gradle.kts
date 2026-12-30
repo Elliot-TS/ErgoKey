@@ -1,3 +1,5 @@
+import java.nio.file.Files
+
 plugins {
     id("com.android.application")
 }
@@ -28,14 +30,32 @@ val coreSources = fileTree(coreDir) {
     exclude("target/**")
 }
 
+// Macros embed the crate's directory in the compiled library, which --remap-path-prefix cannot
+// change. Build through a neutral symlink so the shipped library holds no user or folder names.
+val neutralRoot: File = run {
+    val link = File(System.getProperty("java.io.tmpdir"), "ergokey-src-" + Integer.toHexString(repoRoot.absolutePath.hashCode()))
+    val target = repoRoot.canonicalFile.toPath()
+    if (!Files.isSymbolicLink(link.toPath()) || Files.readSymbolicLink(link.toPath()) != target) {
+        Files.deleteIfExists(link.toPath())
+        Files.createSymbolicLink(link.toPath(), target)
+    }
+    link
+}
+
 // Build the Rust core for Android, then generate the Kotlin bindings from the host build.
 val cargoNdk = tasks.register<Exec>("cargoNdk") {
     inputs.files(coreSources)
     outputs.dir(jniLibsOut)
-    workingDir = coreDir
+    workingDir = File(neutralRoot, "core")
     environment("ANDROID_NDK_HOME", ndkDir)
-    commandLine("cargo", "ndk", "-t", "arm64-v8a", "-t", "x86_64", "-o", jniLibsOut.get().asFile.absolutePath,
-        "build", "-p", "ergokey-ffi")
+    // Compiled libraries embed source paths; strip the home folder (it can contain a user name).
+    val home = System.getProperty("user.home")
+    // Encoded flags are split on a control character, so paths with spaces work.
+    environment("CARGO_ENCODED_RUSTFLAGS", listOf("--remap-path-prefix=${neutralRoot.absolutePath}=/ergokey", "--remap-path-prefix=$home=/home").joinToString("\u001f"))
+    // -PrustRelease builds the optimised library; use it for every APK that leaves this machine.
+    val profile = if (providers.gradleProperty("rustRelease").isPresent) listOf("--release") else emptyList()
+    commandLine(listOf("cargo", "ndk", "-t", "arm64-v8a", "-t", "x86_64", "-o", jniLibsOut.get().asFile.absolutePath,
+        "build", "--locked", "-p", "ergokey-ffi") + profile)
 }
 val cargoHost = tasks.register<Exec>("cargoHost") {
     inputs.files(coreSources)
