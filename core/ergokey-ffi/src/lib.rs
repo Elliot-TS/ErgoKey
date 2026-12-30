@@ -43,6 +43,10 @@ pub enum Output {
     Menu,
     /// Delete the word before the cursor.
     DeleteWord,
+    /// An editor or keyboard command: selectAll, cut, copy, paste, undo, redo, capsLock, nextKeyboard, hideKeyboard.
+    Command {
+        name: String,
+    },
 }
 
 /// What a finished touch produced.
@@ -197,6 +201,7 @@ fn output(label: &Label) -> Output {
             Action::PageDown => cursor("pageDown"),
             Action::Menu => Output::Menu,
             Action::DeleteWord => Output::DeleteWord,
+            other => Output::Command { name: other.id() },
         },
     }
 }
@@ -223,6 +228,7 @@ fn caption(layout: &Layout, label: &Label) -> String {
             .unwrap_or_else(|| n.clone()),
         Label::Action(Action::Menu) => "≡".into(),
         Label::Action(Action::DeleteWord) => "⌫⌫".into(),
+        Label::Action(Action::CapsLock) => "⇪".into(),
         Label::Action(_) => "·".into(),
     }
 }
@@ -1527,6 +1533,15 @@ impl MappingEditor {
             ("shift", "Shift"),
             ("menu", "Menu"),
             ("deleteWord", "Delete word"),
+            ("selectAll", "Select all"),
+            ("cut", "Cut"),
+            ("copy", "Copy"),
+            ("paste", "Paste"),
+            ("undo", "Undo"),
+            ("redo", "Redo"),
+            ("capsLock", "Caps lock"),
+            ("nextKeyboard", "Next keyboard"),
+            ("hideKeyboard", "Hide keyboard"),
             ("left", "Cursor left"),
             ("right", "Cursor right"),
             ("up", "Cursor up"),

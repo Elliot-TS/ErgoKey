@@ -23,6 +23,8 @@ class ErgoKeyService : InputMethodService() {
     private var layoutFile = LayoutStore.BUNDLED[0]
     private var mappingStamp = ""
     private var manualShift = false
+    /** Shift stays on after letters until shift is pressed again. */
+    private var capsLock = false
     private var lastCursor = -1 // where the cursor sat after the last swiped word, once the editor reports it
 
     // The word the last swipe typed, so backspace and the menu fan can replace it.
@@ -109,6 +111,7 @@ class ErgoKeyService : InputMethodService() {
         if (!restarting) {
             shift = false
             manualShift = false
+            capsLock = false
             clearSwipe()
             view?.resetLayer()
             if (field.numeric) view?.showLayer("numeric")
@@ -254,13 +257,18 @@ class ErgoKeyService : InputMethodService() {
             is Output.Text -> {
                 if (out.text == "\n") {
                     enter()
-                } else {
+                } else if (!doubleSpace(ic, out.text)) {
                     val t = if (shift && out.text.length == 1) out.text.uppercase() else out.text
                     ic.commitText(t, 1)
                 }
-                shift = false
-                manualShift = false
-                refreshShift()
+                if (capsLock) {
+                    shift = true
+                    manualShift = true
+                } else {
+                    shift = false
+                    manualShift = false
+                    refreshShift()
+                }
             }
             is Output.Accent -> accent(out.mark, out.text)
             is Output.Backspace -> backspace()
@@ -268,7 +276,9 @@ class ErgoKeyService : InputMethodService() {
             is Output.Shift -> {
                 shift = !shift
                 manualShift = shift
+                capsLock = false
             }
+            is Output.Command -> command(out.name)
             is Output.Cursor -> {
                 cursor(out.name)
                 refreshShift()
@@ -308,6 +318,42 @@ class ErgoKeyService : InputMethodService() {
         // (emoji included). The keyboard never reads the selected text.
         sendDownUp(KeyEvent.KEYCODE_DEL)
         refreshShift()
+    }
+
+    /**
+     * Two spaces in a row after a letter or digit become a full stop and a space (a setting). Reads the two characters
+     * before the cursor, only where word features are allowed. True if it handled the space.
+     */
+    private fun doubleSpace(ic: android.view.inputmethod.InputConnection, typed: String): Boolean {
+        if (typed != " " || !field.wordFeatures || !Prefs.doubleSpacePeriod(this)) return false
+        val before = ic.getTextBeforeCursor(2, 0)?.toString() ?: return false
+        if (before.length != 2 || before[1] != ' ' || !before[0].isLetterOrDigit()) return false
+        ic.deleteSurroundingText(1, 0)
+        ic.commitText(". ", 1)
+        return true
+    }
+
+    /** The editor and keyboard commands a key can be set to. The editor itself acts; the keyboard reads nothing. */
+    private fun command(name: String) {
+        val ic = currentInputConnection
+        when (name) {
+            "selectAll" -> ic?.performContextMenuAction(android.R.id.selectAll)
+            "cut" -> ic?.performContextMenuAction(android.R.id.cut)
+            "copy" -> ic?.performContextMenuAction(android.R.id.copy)
+            "paste" -> ic?.performContextMenuAction(android.R.id.paste)
+            "undo" -> ic?.performContextMenuAction(android.R.id.undo)
+            "redo" -> ic?.performContextMenuAction(android.R.id.redo)
+            "capsLock" -> {
+                capsLock = !capsLock
+                shift = capsLock
+                manualShift = capsLock
+                if (!capsLock) refreshShift()
+            }
+            "nextKeyboard" -> if (!switchToNextInputMethod(false)) {
+                (getSystemService(INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)?.showInputMethodPicker()
+            }
+            "hideKeyboard" -> requestHideSelf(0)
+        }
     }
 
     /** True while the editor reports a selection (the keyboard learns this from the editor, never by reading the text). */

@@ -129,6 +129,19 @@ pub enum Action {
     Menu,
     /// Delete the word before the cursor.
     DeleteWord,
+    /// Editing commands, the editor's own: select all, cut, copy, paste, undo, redo.
+    SelectAll,
+    Cut,
+    Copy,
+    Paste,
+    Undo,
+    Redo,
+    /// Keep shift on until it is pressed again.
+    CapsLock,
+    /// Switch to the next input method.
+    NextKeyboard,
+    /// Hide the keyboard.
+    HideKeyboard,
     /// Switch to the named layer; `"base"` is the top-level keys.
     Layer(String),
 }
@@ -167,6 +180,7 @@ impl Key {
             None if self.tap == Label::Action(Action::Backspace) => {
                 Label::Action(Action::DeleteWord)
             }
+            None if self.tap == Label::Action(Action::Shift) => Label::Action(Action::CapsLock),
             None => Label::None,
         }
     }
@@ -188,6 +202,15 @@ impl Action {
             Action::PageDown => "pageDown".into(),
             Action::Menu => "menu".into(),
             Action::DeleteWord => "deleteWord".into(),
+            Action::SelectAll => "selectAll".into(),
+            Action::Cut => "cut".into(),
+            Action::Copy => "copy".into(),
+            Action::Paste => "paste".into(),
+            Action::Undo => "undo".into(),
+            Action::Redo => "redo".into(),
+            Action::CapsLock => "capsLock".into(),
+            Action::NextKeyboard => "nextKeyboard".into(),
+            Action::HideKeyboard => "hideKeyboard".into(),
             Action::Layer(n) => format!("layer:{n}"),
         }
     }
@@ -206,6 +229,15 @@ impl Action {
             "pageDown" => Action::PageDown,
             "menu" => Action::Menu,
             "deleteWord" => Action::DeleteWord,
+            "selectAll" => Action::SelectAll,
+            "cut" => Action::Cut,
+            "copy" => Action::Copy,
+            "paste" => Action::Paste,
+            "undo" => Action::Undo,
+            "redo" => Action::Redo,
+            "capsLock" => Action::CapsLock,
+            "nextKeyboard" => Action::NextKeyboard,
+            "hideKeyboard" => Action::HideKeyboard,
             other => Action::Layer(other.strip_prefix("layer:")?.to_string()),
         })
     }
@@ -359,6 +391,15 @@ pub(crate) fn convert_label(raw: Option<RawLabel>) -> Result<Label, LayoutError>
             "pageDown" => Action::PageDown,
             "menu" => Action::Menu,
             "deleteWord" => Action::DeleteWord,
+            "selectAll" => Action::SelectAll,
+            "cut" => Action::Cut,
+            "copy" => Action::Copy,
+            "paste" => Action::Paste,
+            "undo" => Action::Undo,
+            "redo" => Action::Redo,
+            "capsLock" => Action::CapsLock,
+            "nextKeyboard" => Action::NextKeyboard,
+            "hideKeyboard" => Action::HideKeyboard,
             "layer" => {
                 let name = layer.ok_or_else(|| {
                     LayoutError::Invalid("layer action without a \"layer\" name".into())
