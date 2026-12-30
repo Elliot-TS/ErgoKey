@@ -20,7 +20,7 @@ class AboutActivity : Activity() {
             WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
         )
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(ui.dp(14), ui.dp(10), ui.dp(14), ui.dp(28)) }
-        col.addView(ui.text("Privacy and licences", 24f, theme.text, true).apply { accessibilityHeading = true }, ui.lp(top = 6, bottom = 12))
+        col.addView(ui.text("Privacy and licences", 24f, theme.text, true).apply { isAccessibilityHeading = true }, ui.lp(top = 6, bottom = 12))
 
         col.addView(ui.section("What ErgoKey does with what you type"), ui.lp())
         val privacy = ui.card()
