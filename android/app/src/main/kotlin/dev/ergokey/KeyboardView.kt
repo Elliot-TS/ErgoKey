@@ -22,6 +22,18 @@ import uniffi.ergokey_ffi.GestureOptions
 import uniffi.ergokey_ffi.KeyView
 import uniffi.ergokey_ffi.Output
 
+/** What the keyboard's menu fan can ask of the app around it. */
+interface MenuHost {
+    /** Keyboards to switch between: file name and a short title. */
+    fun keyboards(): List<Pair<String, String>>
+    fun currentKeyboard(): String
+    fun chooseKeyboard(file: String)
+    fun openSettings()
+    fun openFit()
+    /** Replace the word just swiped by alternative [i]. */
+    fun chooseWord(i: Int)
+}
+
 /**
  * Draws the keys of the active layer and turns each touch into a core call.
  *
@@ -39,8 +51,7 @@ class KeyboardView(
     screenWidthMm: Float,
     private val emit: (Output) -> Unit,
     private val emitWord: (List<String>) -> Unit,
-    private val onPickCandidate: (Int) -> Unit,
-    private val onToggleLayout: () -> Unit,
+    private val host: MenuHost,
 ) : View(context) {
     private class Press(val key: Int) {
         val xs = ArrayList<Double>()
@@ -54,9 +65,7 @@ class KeyboardView(
             if (field == value) return
             field = value
             recompute()
-            presses.clear()
-            bandPointer = -1
-            bandPress = -2
+            abortInteraction()
             invalidate()
         }
     /** The user's fit for the current hand; the setter brings it inside its limits. */
@@ -68,7 +77,7 @@ class KeyboardView(
             invalidate()
         }
 
-    /** The fit screen: the view fills its parent, has no candidate band, and touches move the keyboard. */
+    /** The fit screen: the view fills its parent, has nothing above the keys, and touches move the keyboard. */
     var fitMode = false
     var onFitChanged: ((Fit) -> Unit)? = null
     var pivotCentre = false
@@ -94,7 +103,7 @@ class KeyboardView(
         eff = if (landscape() && !fitMode) fitIdentity() else fit
         fwd = engine.fitMatrix(eff, leftHanded).toDoubleArray()
         inv = engine.fitInverseMatrix(eff, leftHanded).toDoubleArray()
-        hiMm = engine.fitExtentMm(eff, leftHanded)[3] + 2.0 + if (fitMode) 0.0 else bandMm
+        hiMm = engine.fitExtentMm(eff, leftHanded)[3] + if (fitMode) 0.0 else marginMm
     }
 
     var haptics = true
@@ -107,18 +116,9 @@ class KeyboardView(
     var shifted = false
         set(value) { field = value; invalidate() }
 
-    /** Text on the layout switch button at the top right. */
-    var toggleLabel = "12"
-        set(value) { field = value; invalidate() }
-
     private var candidates: List<String> = emptyList()
-    private val chipRects = ArrayList<RectF>()
-    private var toggleRect = RectF()
-    private var bandPress = -2 // -2 none, -1 layout button, 0.. a chip
-    private var bandPointer = -1
-    private var bandWord: String? = null
 
-    /** Alternatives for the word just swiped; empty hides them. */
+    /** Alternatives for the word just swiped, offered by the menu fan; empty when there are none. */
     fun setCandidates(list: List<String>) {
         candidates = list.take(5)
         invalidate()
@@ -136,6 +136,7 @@ class KeyboardView(
 
     /** Swiping words is allowed (off in password and no-learning fields). */
     var strokesEnabled = false
+        set(value) { if (field && !value) abortInteraction(); field = value }
     private val maxSamples = 4000
     private companion object { const val MAX_HEIGHT_MM = 150.0 }
 
@@ -152,7 +153,7 @@ class KeyboardView(
     private val keyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     /** Password field: keys do not light up, so a screen recording shows nothing about what is typed. */
     var secure = false
-        set(value) { field = value; invalidate() }
+        set(value) { if (!field && value) abortInteraction(); field = value; invalidate() }
 
     private val pressedPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -163,8 +164,8 @@ class KeyboardView(
 
     /** The view spans the layout's own bottom (y = 0) up to just above the highest key of any layer. */
     private val loMm = 0.0
-    private val bandMm = 8.0 // the strip above the keys: candidate chips and the layout button
-    private var hiMm = engine.yRangeMm()[1] + 2.0 + bandMm
+    private val marginMm = 1.5 // nothing sits above the keys: the window is the keys and a thin margin
+    private var hiMm = engine.yRangeMm()[1] + marginMm
 
     private var navInset = 0
 
@@ -181,7 +182,7 @@ class KeyboardView(
 
     /** Return to the base layer, e.g. when a new text field is focused. */
     fun resetLayer() {
-        presses.clear()
+        abortInteraction()
         if (layer != "base") layer = "base"
         invalidate()
     }
@@ -189,7 +190,7 @@ class KeyboardView(
     /** Show a named layer (e.g. numbers) if the layout has it. */
     fun showLayer(name: String) {
         if (!engine.hasLayer(name)) return
-        presses.clear()
+        abortInteraction()
         layer = name
         invalidate()
     }
@@ -273,24 +274,17 @@ class KeyboardView(
         }
         if (fitMode) return
         drawTrail(canvas)
-        drawBand(canvas)
         drawPreview(canvas)
+        drawFan(canvas)
     }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (fitMode) return fitTouch(e)
+        if (fan != null) return fanTouch(e)
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 val i = e.actionIndex
-                if (e.getY(i) <= bandPx()) {
-                    if (bandPointer == -1) {
-                        bandPress = bandHit(e.getX(i), e.getY(i))
-                        bandWord = candidates.getOrNull(bandPress)
-                        bandPointer = e.getPointerId(i)
-                    }
-                    return true
-                }
                 val x = toMmX(e.getX(i), e.getY(i))
                 val y = toMmY(e.getX(i), e.getY(i))
                 val key = engine.hit(layer, x, y)
@@ -299,6 +293,7 @@ class KeyboardView(
                     add(p, x, y, e.eventTime)
                     if (haptics) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                     presses.put(e.getPointerId(i), p)
+                    if (isSpace(key)) startHold(e.getPointerId(i), e.getX(i), e.getY(i))
                 }
                 invalidate()
             }
@@ -310,23 +305,20 @@ class KeyboardView(
                     }
                     add(p, toMmX(e.getX(i), e.getY(i)), toMmY(e.getX(i), e.getY(i)), e.eventTime)
                 }
+                if (holdPointer >= 0) {
+                    val idx = e.findPointerIndex(holdPointer)
+                    if (idx < 0 || moved(e.getX(idx), e.getY(idx), holdX, holdY) > 2.0f * pxPerMm) cancelHold()
+                }
+                schedulePause(e)
                 if ((showTrail || showPreview) && !secure && presses.size() > 0) invalidate()
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
                 val i = e.actionIndex
                 val id = e.getPointerId(i)
-                if (id == bandPointer) {
-                    val hit = bandHit(e.getX(i), e.getY(i))
-                    if (hit == bandPress && hit != -2) {
-                        // The chip must still hold the word it held when the finger went down.
-                        if (hit == -1) onToggleLayout() else if (candidates.getOrNull(hit) == bandWord) onPickCandidate(hit)
-                    }
-                    bandPointer = -1
-                    bandPress = -2
-                    return true
-                }
+                if (id == holdPointer) cancelHold()
                 val p = presses.get(id)
                 presses.remove(id)
+                if (presses.size() == 0) cancelPause()
                 if (p != null) {
                     add(p, toMmX(e.getX(i), e.getY(i)), toMmY(e.getX(i), e.getY(i)), e.eventTime)
                     finish(p)
@@ -334,13 +326,239 @@ class KeyboardView(
                 invalidate()
             }
             MotionEvent.ACTION_CANCEL -> {
+                cancelHold()
+                cancelPause()
                 presses.clear()
-                bandPointer = -1
-                bandPress = -2
                 invalidate()
             }
         }
         return true
+    }
+
+    // ---- The fan: suggestions after a pause at the end of a swipe, and a menu on a held space. ----
+
+    /** Pause or hold this long, in milliseconds, before a fan opens. */
+    var holdMs = 380
+    /** Open the suggestion fan when a swipe pauses (off: suggestions only from the held-space menu). */
+    var fanSuggestions = true
+
+    private var fan: Fan? = null
+    private var fanPointer = -1
+    private var fanWords: List<String> = emptyList()
+    private var fanIsWords = false
+
+    private var holdPointer = -1
+    private var holdX = 0f
+    private var holdY = 0f
+    private var pauseX = 0f
+    private var pauseY = 0f
+    private var pausePointer = -1
+    private val holdRunnable = Runnable { openMenu() }
+    private val pauseRunnable = Runnable { openWordFan() }
+
+    /** Length of the path so far, in layout millimetres. */
+    private fun pathMm(p: Press): Double {
+        var d = 0.0
+        for (i in 1 until p.xs.size) d += Math.hypot(p.xs[i] - p.xs[i - 1], p.ys[i] - p.ys[i - 1])
+        return d
+    }
+
+    private fun moved(x: Float, y: Float, x0: Float, y0: Float) = Math.hypot((x - x0).toDouble(), (y - y0).toDouble()).toFloat()
+
+    /** A key whose plain tap types one space. */
+    private fun isSpace(key: Int): Boolean {
+        val out = engine.resolve(layer, key, 0.0, 0.0, eff.scale)
+        return out is Output.Text && out.text == " "
+    }
+
+    private fun startHold(id: Int, x: Float, y: Float) {
+        holdPointer = id; holdX = x; holdY = y
+        removeCallbacks(holdRunnable)
+        postDelayed(holdRunnable, holdMs.toLong())
+    }
+
+    private fun cancelHold() {
+        holdPointer = -1
+        removeCallbacks(holdRunnable)
+    }
+
+    private fun cancelPause() {
+        pausePointer = -1
+        removeCallbacks(pauseRunnable)
+    }
+
+    /** Restart the pause timer when the finger has really moved (not just jittered) during a word swipe. */
+    private fun schedulePause(e: MotionEvent) {
+        if (!fanSuggestions || !strokesEnabled || secure || presses.size() != 1) { cancelPause(); return }
+        val id = presses.keyAt(0)
+        val idx = e.findPointerIndex(id)
+        if (idx < 0 || presses.valueAt(0).xs.size < 8) return
+        if (pausePointer == id && moved(e.getX(idx), e.getY(idx), pauseX, pauseY) < 1.2f * pxPerMm) return
+        pausePointer = id; pauseX = e.getX(idx); pauseY = e.getY(idx)
+        removeCallbacks(pauseRunnable)
+        postDelayed(pauseRunnable, holdMs.toLong())
+    }
+
+    private fun shorten(s: String, n: Int) = if (s.codePointCount(0, s.length) <= n) s else s.substring(0, s.offsetByCodePoints(0, n - 1)) + "\u2026"
+
+    private fun buildFan(items: List<FanItem>, cx: Float, cy: Float): Fan {
+        val ax = if (leftHanded) 0f else width.toFloat()
+        val ay = (height - navInset).toFloat()
+        val away = if (moved(cx, cy, ax, ay) < 4f * pxPerMm) (if (leftHanded) 45.0 else 135.0)
+        else Math.toDegrees(Math.atan2(-(cy - ay).toDouble(), (cx - ax).toDouble()))
+        val m = 3.5f * pxPerMm
+        return Fan.facing(away, { b -> Fan(items, cx, cy, pxPerMm, b) }) { x, y ->
+            maxOf(0f, m - x) + maxOf(0f, x - (width - m)) + maxOf(0f, m - y) + maxOf(0f, y - (ay - m))
+        }
+    }
+
+    /** The fan of alternatives for a swipe that has paused: lift in place for the best, or move toward another. */
+    private fun openWordFan() {
+        if (fan != null || presses.size() != 1 || secure || !strokesEnabled || !fanSuggestions) return
+        val id = presses.keyAt(0)
+        val p = presses.valueAt(0)
+        if (p.xs.size < 8 || pathMm(p) < 12.0) return // a real swipe, not a hesitation on one key
+        val options = GestureOptions(strokes = true, strokeMs = strokeMs, maxWords = 5u, fitScale = eff.scale)
+        val g = engine.gesture(layer, p.xs, p.ys, p.ts, options) as? Gesture.Word ?: return
+        val words = g.candidates.take(5)
+        if (words.size < 2) return
+        val n = p.xs.size - 1
+        val items = FanGeometry.middleOut(words).map { w ->
+            FanItem(
+                shorten(w, 12), value = w,
+                children = listOf(
+                    FanItem("Aa", value = w.replaceFirstChar { it.titlecase(java.util.Locale.ROOT) }),
+                    FanItem("AA", value = w.uppercase(java.util.Locale.ROOT)),
+                ),
+            )
+        }
+        fan = buildFan(items, toPxX(p.xs[n], p.ys[n]), toPxY(p.xs[n], p.ys[n]))
+        fanWords = words; fanIsWords = true; fanPointer = id
+        presses.clear(); cancelHold(); pausePointer = -1 // any other finger is dropped: it must not stay stuck under the fan
+        if (haptics) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        invalidate()
+    }
+
+    /** The menu on a held space: alternatives for the last word (not in password fields), keyboards, fit, settings. */
+    private fun openMenu() {
+        val id = holdPointer
+        val p = presses.get(id) ?: return
+        holdPointer = -1
+        val items = ArrayList<FanItem>()
+        if (!secure && strokesEnabled) {
+            candidates.take(3).forEachIndexed { i, w -> items.add(FanItem(shorten(w, 12), value = w, action = { host.chooseWord(i) })) }
+        }
+        items.add(
+            FanItem(
+                "Keyboard",
+                children = host.keyboards().take(6).map { (file, title) ->
+                    FanItem(shorten(title.substringBefore(" ("), 12), marked = file == host.currentKeyboard(), action = { host.chooseKeyboard(file) })
+                },
+            ),
+        )
+        items.add(FanItem("Fit", action = { host.openFit() }))
+        items.add(FanItem("Settings", action = { host.openSettings() }))
+        // Centred on where the finger is, so a thumb resting at the edge of a big key does not start on an item.
+        fan = buildFan(items, holdX, holdY)
+        fanWords = emptyList(); fanIsWords = false; fanPointer = id
+        presses.clear(); cancelPause()
+        if (haptics) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        invalidate()
+    }
+
+    /** Drop every touch, timer and fan, e.g. when the field, layer or hand changes under the finger. */
+    private fun abortInteraction() {
+        cancelHold(); cancelPause(); presses.clear(); closeFan()
+    }
+
+    override fun onDetachedFromWindow() {
+        abortInteraction()
+        super.onDetachedFromWindow()
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (visibility != VISIBLE) abortInteraction()
+    }
+
+    private fun closeFan() {
+        fan = null; fanPointer = -1; fanWords = emptyList()
+        invalidate()
+    }
+
+    private fun fanTouch(e: MotionEvent): Boolean {
+        val f = fan ?: return true
+        val idx = e.findPointerIndex(fanPointer)
+        when (e.actionMasked) {
+            MotionEvent.ACTION_MOVE -> if (idx >= 0 && f.update(e.getX(idx), e.getY(idx))) {
+                if (haptics) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                invalidate()
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> if (e.getPointerId(e.actionIndex) == fanPointer) {
+                f.update(e.getX(e.actionIndex), e.getY(e.actionIndex))
+                val chosen = f.chosen()
+                val words = fanWords
+                val isWords = fanIsWords
+                closeFan()
+                if (isWords) {
+                    emitWord(if (chosen == null) words else listOf(chosen.value) + words.filter { it != chosen.value })
+                } else {
+                    chosen?.action?.invoke()
+                }
+            }
+            MotionEvent.ACTION_CANCEL -> closeFan()
+        }
+        return true
+    }
+
+    private val fanFill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val fanRing = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val fanText = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+    private val fanBox = RectF()
+
+    private fun fanChip(canvas: Canvas, label: String, x: Float, y: Float, hot: Boolean, marked: Boolean) {
+        fanText.textSize = 3.3f * pxPerMm
+        val w = maxOf(fanText.measureText(label) + 3f * pxPerMm, 8f * pxPerMm)
+        val h = 5.8f * pxPerMm
+        val m = 1.5f * pxPerMm
+        val cx = x.coerceIn(w / 2 + m, maxOf(w / 2 + m, width - w / 2 - m))
+        val bottom = (height - navInset).toFloat()
+        val cy = y.coerceIn(h / 2 + m, maxOf(h / 2 + m, bottom - h / 2 - m))
+        fanBox.set(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
+        fanFill.color = if (hot) theme.accent else theme.chip
+        canvas.drawRoundRect(fanBox, h / 2, h / 2, fanFill)
+        if (marked && !hot) {
+            fanRing.color = theme.accent; fanRing.strokeWidth = maxOf(1.5f, 0.5f * pxPerMm)
+            canvas.drawRoundRect(fanBox, h / 2, h / 2, fanRing)
+        }
+        fanText.color = if (hot) (if (theme.dark) 0xFF10141A.toInt() else 0xFFFFFFFF.toInt()) else theme.chipText
+        canvas.drawText(label, cx, cy + fanText.textSize / 3, fanText)
+    }
+
+    private fun drawFan(canvas: Canvas) {
+        val f = fan ?: return
+        // Dim the keys so the fan reads, then the dead zone where lifting chooses the default.
+        canvas.drawColor((theme.background and 0x00FFFFFF) or 0xAA000000.toInt())
+        fanRing.color = theme.accent; fanRing.strokeWidth = maxOf(2f, 0.6f * pxPerMm)
+        fanRing.alpha = 120
+        canvas.drawCircle(f.cx, f.cy, f.inner, fanRing)
+        fanRing.alpha = 255
+        for (i in f.items.indices) {
+            val x = f.itemX(i)
+            val y = f.itemY(i)
+            val hot = i == f.parent
+            if (hot) {
+                fanRing.color = theme.accent; fanRing.strokeWidth = maxOf(2f, 0.5f * pxPerMm)
+                canvas.drawLine(f.cx, f.cy, x, y, fanRing)
+            }
+            fanChip(canvas, f.items[i].label, x, y, hot && f.child < 0, f.items[i].marked)
+        }
+        if (f.parent >= 0) {
+            val kids = f.items[f.parent].children
+            for (j in kids.indices) {
+                fanChip(canvas, kids[j].label, f.childX(f.parent, j), f.childY(f.parent, j), j == f.child, kids[j].marked)
+            }
+        }
     }
 
     private fun add(p: Press, x: Double, y: Double, t: Long) {
@@ -369,39 +587,6 @@ class KeyboardView(
                 }
             }
         }
-    }
-
-    private fun bandPx() = (bandMm * pxPerMm).toFloat()
-
-    /** Candidate chips on the left, the layout button on the right. */
-    private fun drawBand(canvas: Canvas) {
-        val h = bandPx()
-        val pad = h * 0.12f
-        chipTextPaint.textSize = h * 0.42f
-        chipTextPaint.textAlign = Paint.Align.CENTER
-        val bw = h * 1.3f
-        toggleRect = if (leftHanded) RectF(pad, pad, pad + bw, h - pad) else RectF(width - bw - pad, pad, width - pad, h - pad)
-        canvas.drawRoundRect(toggleRect, h / 4, h / 4, chipPaint)
-        canvas.drawText(toggleLabel, toggleRect.centerX(), toggleRect.centerY() + chipTextPaint.textSize / 3, chipTextPaint)
-        chipRects.clear()
-        var x = if (leftHanded) toggleRect.right + pad else pad
-        val limit = if (leftHanded) width - pad else toggleRect.left - pad
-        for (c in if (secure) emptyList() else candidates) {
-            val w = chipTextPaint.measureText(c) + h * 0.7f
-            if (x + w > limit) break
-            val r = RectF(x, pad, x + w, h - pad)
-            chipRects.add(r)
-            canvas.drawRoundRect(r, h / 4, h / 4, chipPaint)
-            canvas.drawText(c, r.centerX(), r.centerY() + chipTextPaint.textSize / 3, chipTextPaint)
-            x += w + pad
-        }
-    }
-
-    /** Which band control is at a point: -1 layout button, 0.. a chip, -2 nothing. */
-    private fun bandHit(x: Float, y: Float): Int {
-        if (y > bandPx()) return -2
-        if (toggleRect.contains(x, y)) return -1
-        return chipRects.indexOfFirst { it.contains(x, y) }.let { if (it < 0) -2 else it }
     }
 
     private val trailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -473,16 +658,8 @@ class KeyboardView(
             val len = Math.hypot(rx.toDouble(), ry.toDouble()).toFloat()
             if (len < 1f) { rx = 0f; ry = -1f } else { rx /= len; ry /= len }
             val reach = d * 1.45f
-            var bx = kx + rx * reach
-            var by = ky + ry * reach
-            if (by - d * 0.55f < bandPx()) {
-                // Past the key would cover the suggestion chips and the layout button: put it beside the key,
-                // on the side away from the anchor corner, just below the band.
-                bx = kx + (if (leftHanded) 1f else -1f) * (d * 1.5f)
-                by = maxOf(ky, bandPx() + d * 0.6f)
-            }
-            val cx = bx.coerceIn(w / 2, maxOf(w / 2, width - w / 2))
-            val cy = by.coerceAtLeast(bandPx() + d * 0.55f)
+            val cx = (kx + rx * reach).coerceIn(w / 2, maxOf(w / 2, width - w / 2))
+            val cy = (ky + ry * reach).coerceAtLeast(d * 0.55f)
             val r = RectF(cx - w / 2, cy - d * 0.55f, cx + w / 2, cy + d * 0.55f)
             canvas.drawRoundRect(r, d / 4, d / 4, bubblePaint)
             canvas.drawText(text, cx, cy + bubbleText.textSize / 3, bubbleText)

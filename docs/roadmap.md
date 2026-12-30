@@ -31,7 +31,7 @@ Order follows the **tracer bullet** idea: get a thin, real slice through every l
 - M2-6 Haptics and swipe-trail toggles *(done; dart hints come with M5-1)*
 - M2-7 Field awareness: password and no-learning fields *(done)*
 - M2-8 Security CI: manifest permission allowlist, pinned actions, `--locked`, `cargo audit` *(done; merged-APK check later)*
-- M2-9 Settings and keyboard polish pass: grouped settings, themes, the layout picker, a nicer fit screen with handles, dart previews placed above the key, per-keyboard fit storage (decision 0009)
+- M2-9 Settings and keyboard polish pass *(themes, polished keys, radial dart previews and the fan menus are done: nothing is above the keyboard any more, decision 0010; the settings redesign, layout picker and fit screen handles follow)*: grouped settings, themes, the layout picker, a nicer fit screen with handles, dart previews placed above the key, per-keyboard fit storage (decision 0009)
 - M2-10 Keyboard package v2 in the core: geometry with key ids plus named mappings, v1 files converted on read, mapping-only files, same limits as v1 ([decision 0009](decisions/0009-geometry-mapping-and-settings-are-separate.md)); tests with hostile files
 - M2-11 Library: index of presets, mine and imported; select a keyboard and a mapping; duplicate, rename, export; a preview of each shape
 - M2-9 Release build hygiene: `-PrustRelease`, path remapping, no cloud backup or device transfer *(done)*

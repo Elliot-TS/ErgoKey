@@ -54,11 +54,10 @@ class ErgoKeyService : InputMethodService() {
         val engine = loadEngine(layoutFile)
             ?: loadEngine(LayoutStore.BUNDLED[0].also { layoutFile = it; Prefs.setLayoutFile(this, it) })
             ?: error("bundled layout QWERTY.json is unusable")
-        return KeyboardView(this, engine, Prefs.screenWidthMm(this), ::onOutput, ::onWord, ::pickCandidate, ::toggleLayout).also {
+        return KeyboardView(this, engine, Prefs.screenWidthMm(this), ::onOutput, ::onWord, host).also {
             it.secure = field.secure // the view is rebuilt on rotation, folding, theme change
             it.strokesEnabled = field.wordFeatures
             it.shifted = shift
-            it.toggleLabel = nextLabel()
             view = it
             applySettings()
         }
@@ -68,6 +67,8 @@ class ErgoKeyService : InputMethodService() {
     private fun applySettings() {
         val v = view ?: return
         v.theme = Prefs.theme(this)
+        v.fanSuggestions = Prefs.fanSuggestions(this)
+        v.holdMs = Prefs.holdMs(this)
         v.leftHanded = Prefs.leftHanded(this)
         v.fit = Prefs.fit(this, v.leftHanded)
         v.haptics = Prefs.haptics(this)
@@ -77,20 +78,23 @@ class ErgoKeyService : InputMethodService() {
         v.strokeMs = Prefs.strokeMs(this).toDouble()
     }
 
-    /** Switch between the bundled layouts and remember the choice. */
-    private fun nextLayout(): String {
-        val all = LayoutStore.all(this)
-        val current = Prefs.layoutFile(this) // the settings screen may have changed or deleted layouts
-        return all[(all.indexOf(current) + 1) % all.size]
+    /** What the keyboard's menu fan can ask of the app. Keyboards come only from [LayoutStore]. */
+    private val host = object : MenuHost {
+        override fun keyboards() = LayoutStore.all(this@ErgoKeyService).map { it to LayoutStore.title(this@ErgoKeyService, it) }
+        override fun currentKeyboard() = layoutFile
+        override fun chooseKeyboard(file: String) {
+            if (!LayoutStore.isKnown(this@ErgoKeyService, file) || file == layoutFile) return
+            Prefs.setLayoutFile(this@ErgoKeyService, file)
+            clearSwipe()
+            setInputView(onCreateInputView())
+        }
+        override fun openSettings() = open(MainActivity::class.java)
+        override fun openFit() = open(FitActivity::class.java)
+        override fun chooseWord(i: Int) = pickCandidate(i)
     }
 
-    /** What the layout button shows: the layout it would switch to. */
-    private fun nextLabel() = LayoutStore.shortLabel(this, nextLayout())
-
-    private fun toggleLayout() {
-        Prefs.setLayoutFile(this, nextLayout())
-        clearSwipe()
-        setInputView(onCreateInputView())
+    private fun open(activity: Class<*>) {
+        startActivity(android.content.Intent(this, activity).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
