@@ -144,20 +144,50 @@ fn compose(then: [f64; 6], first: [f64; 6]) -> [f64; 6] {
 /// The word list, loaded once and shared by every engine.
 #[derive(uniffi::Object)]
 pub struct Words {
-    lexicon: Lexicon,
+    base: Lexicon,
+    /// The word list plus the personal words; replaced whole when the personal words change.
+    lexicon: std::sync::RwLock<Arc<Lexicon>>,
+}
+
+impl Words {
+    fn current(&self) -> Arc<Lexicon> {
+        self.lexicon
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
 }
 
 #[uniffi::export]
 impl Words {
     #[uniffi::constructor]
     pub fn new(text: String) -> Arc<Words> {
+        let base = Lexicon::parse(&text);
         Arc::new(Words {
-            lexicon: Lexicon::parse(&text),
+            lexicon: std::sync::RwLock::new(Arc::new(base.clone())),
+            base,
         })
     }
 
     pub fn count(&self) -> u32 {
-        self.lexicon.len() as u32
+        self.current().len() as u32
+    }
+
+    /// Replace the personal words (one per line, checked and limited here) so swipes can find them. They
+    /// live in memory only; the app keeps the file.
+    pub fn set_personal(&self, text: String) {
+        let merged = Arc::new(self.base.with_personal(&Lexicon::parse_personal(&text)));
+        *self.lexicon.write().unwrap_or_else(|e| e.into_inner()) = merged;
+    }
+
+    /// Whether a word is in the word list or the personal words.
+    pub fn knows(&self, word: String) -> bool {
+        self.current().contains(&word)
+    }
+
+    /// Whether a word could be kept in the personal dictionary: lowercase letters, one apostrophe at most inside, 2 to 32 long.
+    pub fn can_keep(&self, word: String) -> bool {
+        word.trim() == word && !word.contains('\n') && Lexicon::parse_personal(&word).len() == 1
     }
 }
 
@@ -580,7 +610,7 @@ impl Engine {
                 200.0
             },
             strokes_enabled: options.strokes
-                && self.words.as_ref().is_some_and(|w| !w.lexicon.is_empty()),
+                && self.words.as_ref().is_some_and(|w| !w.current().is_empty()),
         };
         match classify(page, &trace, &params) {
             CoreGesture::None => Gesture::Nothing,
@@ -597,7 +627,7 @@ impl Engine {
                 let found = decode(
                     page,
                     map,
-                    &words.lexicon,
+                    &words.current(),
                     &pts,
                     options.max_words.clamp(1, 8) as usize,
                 );
@@ -723,6 +753,33 @@ impl Engine {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn personal_words_are_checked_limited_and_found() {
+        let w = Words::new("the:77\n".into());
+        assert_eq!(w.count(), 1);
+        w.set_personal(
+            "zork\nBad\nthe\nx\nzork\nit's\nan'ot'her\n12\n\u{1F600}\nwith space\n".into(),
+        );
+        // zork, it's added; Bad, x, an'ot'her, 12, the emoji, and a line with a space are skipped; the and zork once.
+        assert_eq!(w.count(), 3);
+        assert!(w.knows("zork".into()) && w.knows("the".into()) && !w.knows("Bad".into()));
+        assert!(w.can_keep("zork".into()) && w.can_keep("it's".into()));
+        assert!(
+            !w.can_keep("Zork".into())
+                && !w.can_keep("a".into())
+                && !w.can_keep("zork\nzork".into())
+                && !w.can_keep(" zork".into())
+        );
+        let many: String = (0..5000)
+            .map(|i| format!("w{}\n", "a".repeat(2 + i % 20) + &"b".repeat(i / 20 % 10)))
+            .collect();
+        w.set_personal(many);
+        assert!(w.count() <= 1 + 2000);
+        w.set_personal(String::new());
+        assert_eq!(w.count(), 1);
+        assert!(!w.knows("zork".into()));
+    }
+
     use super::*;
 
     fn qwerty() -> Arc<Engine> {

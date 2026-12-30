@@ -38,7 +38,7 @@ class ErgoKeyService : InputMethodService() {
 
     private val words: Words? by lazy {
         try {
-            Words(assets.open("en.txt").bufferedReader().use { it.readText() })
+            Words(assets.open("en.txt").bufferedReader().use { it.readText() }).also { PersonalDictionary.load(this, it) }
         } catch (e: Exception) {
             Log.e(TAG, "cannot load the word list", e)
             null

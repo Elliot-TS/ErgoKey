@@ -38,7 +38,7 @@ A survey of [Thumb-Key](https://github.com/dessalines/thumb-key) (see its [F-Dro
 
 **Not taken, and why:**
 
-- **Clipboard history, personal dictionary, next-word prediction, learned corrections**: all need stored text. ErgoKey stores none.
+- **Clipboard history, next-word prediction, frequency learning**: all need stored text. ErgoKey keeps only a personal dictionary of words the person taught it (decision 0011: on the phone, visible, removable).
 - **Voice input, GIF and sticker search, cloud features**: need network or another app; the app asks for no network permission.
 - **A suggestion strip above the keys**: decision 0010 keeps everything inside the keyboard; the menu fan carries the alternatives.
 - **Floating and docked one-handed modes**: the fit screen already places, sizes and turns the keyboard to the thumb, which is more than either mode.
