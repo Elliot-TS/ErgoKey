@@ -81,7 +81,7 @@ object Themes {
     val slate = Theme(
         "slate", "Slate", true,
         background = c(0xFF262D3A), key = c(0xFF47536B), keyRim = c(0xFF5F6D88), keyLit = c(0xFFE68E5C), keyText = c(0xFFFFFFFF),
-        hintLetter = c(0xFFE8ECF4), hintSymbol = c(0xFFA3AEC2), chip = c(0xFF313A4A), chipText = c(0xFFE8ECF4),
+        hintLetter = c(0xFFE8ECF4), hintSymbol = c(0xFFBAC4D6), chip = c(0xFF313A4A), chipText = c(0xFFE8ECF4),
         accent = c(0xFF5DBB9B), trail = c(0xCC5DBB9B), bubble = c(0xFFFFFFFF), bubbleText = c(0xFF1E2530),
         panel = c(0xFF2F384A), text = c(0xFFE8ECF4), textDim = c(0xFFA3AEC2),
         keyLitText = c(0xFF1E2530),
