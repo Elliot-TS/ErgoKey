@@ -47,6 +47,13 @@ object LayoutStore {
         }
     }
 
+    /** An engine for a layout without a word list (previews, the fit screen); null if it cannot be loaded. */
+    fun engine(context: Context, name: String): uniffi.ergokey_ffi.Engine? = try {
+        read(context, name)?.let { uniffi.ergokey_ffi.Engine(it, null) }
+    } catch (e: Exception) {
+        null
+    }
+
     /** At most [MAX_BYTES] bytes of UTF-8 text; null when the stream holds more. */
     fun readBounded(stream: InputStream): String? {
         val bytes = stream.readNBytes(MAX_BYTES + 1)

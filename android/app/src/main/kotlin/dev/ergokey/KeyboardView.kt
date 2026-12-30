@@ -110,6 +110,9 @@ class KeyboardView(
     var showTrail = true
     var showPreview = true
     var showHints = true
+    /** 0 small, 1 normal, 2 large dart characters. */
+    var hintSize = 1
+        set(value) { field = value.coerceIn(0, 2); invalidate() }
     var strokeMs = 200.0
 
     /** Letters are drawn as capitals while shift is on. */
@@ -729,7 +732,7 @@ class KeyboardView(
      */
     private fun drawHints(canvas: Canvas, k: KeyView, cx: Float, cy: Float, radius: Float, lit: Boolean) {
         if (k.darts.isEmpty()) return
-        val size = radius * 0.5f
+        val size = radius * (0.42f + 0.08f * hintSize)
         for (d in k.darts) {
             val dir = Hints.direction(d.angle, leftHanded, eff.rotationDeg)
             val ux = dir.first

@@ -23,6 +23,10 @@
         </activity>
 
         <activity
+            android:name=".LayoutPickerActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".FitActivity"
             android:exported="false" />
 

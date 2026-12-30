@@ -22,11 +22,13 @@ class FitActivity : Activity() {
     private lateinit var readout: TextView
     private lateinit var engine: Engine
     private var left = false
+    private var layoutFile = LayoutStore.BUNDLED[0]
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         left = Prefs.leftHanded(this)
         val name = Prefs.layoutFile(this)
+        layoutFile = name
         engine = try {
             Engine(LayoutStore.read(this, name) ?: error("unknown layout"), null)
         } catch (e: Exception) {
@@ -44,7 +46,7 @@ class FitActivity : Activity() {
             it.fitMode = true
             it.leftHanded = left
             it.showHints = Prefs.hints(this)
-            it.fit = Prefs.fit(this, left)
+            it.fit = Prefs.fit(this, left, layoutFile)
             it.onFitChanged = { _ -> refresh() }
         }
         val pad = (12 * resources.displayMetrics.density).toInt()
@@ -97,6 +99,6 @@ class FitActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
-        if (::keyboard.isInitialized) Prefs.setFit(this, left, keyboard.fit)
+        if (::keyboard.isInitialized) Prefs.setFit(this, left, layoutFile, keyboard.fit)
     }
 }

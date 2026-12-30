@@ -56,7 +56,7 @@ class ErgoKeyService : InputMethodService() {
             ?: error("bundled layout QWERTY.json is unusable")
         return KeyboardView(this, engine, Prefs.screenWidthMm(this), ::onOutput, ::onWord, host).also {
             it.secure = field.secure // the view is rebuilt on rotation, folding, theme change
-            it.strokesEnabled = field.wordFeatures
+            it.strokesEnabled = field.wordFeatures && Prefs.swipeTyping(this)
             it.shifted = shift
             view = it
             applySettings()
@@ -70,7 +70,8 @@ class ErgoKeyService : InputMethodService() {
         v.fanSuggestions = Prefs.fanSuggestions(this)
         v.holdMs = Prefs.holdMs(this)
         v.leftHanded = Prefs.leftHanded(this)
-        v.fit = Prefs.fit(this, v.leftHanded)
+        v.fit = Prefs.fit(this, v.leftHanded, layoutFile)
+        v.hintSize = Prefs.hintSize(this)
         v.haptics = Prefs.haptics(this)
         v.showTrail = Prefs.trail(this)
         v.showPreview = Prefs.preview(this)
@@ -107,7 +108,7 @@ class ErgoKeyService : InputMethodService() {
         view?.setScreenWidthMm(Prefs.screenWidthMm(this))
         applySettings()
         view?.secure = field.secure
-        view?.strokesEnabled = field.wordFeatures
+        view?.strokesEnabled = field.wordFeatures && Prefs.swipeTyping(this)
         if (!restarting) {
             shift = false
             manualShift = false
@@ -234,7 +235,7 @@ class ErgoKeyService : InputMethodService() {
         val info = currentInputEditorInfo ?: return
         // Only text fields have capitalisation flags: in a number field the same bit means "decimal".
         val isText = (info.inputType and android.text.InputType.TYPE_MASK_CLASS) == android.text.InputType.TYPE_CLASS_TEXT
-        shift = isText && !field.secure && ic.getCursorCapsMode(info.inputType) != 0
+        shift = isText && !field.secure && Prefs.autoCapitalise(this) && ic.getCursorCapsMode(info.inputType) != 0
     }
 
     private fun onOutput(out: Output) {

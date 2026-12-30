@@ -91,26 +91,47 @@ object Prefs {
     fun setStrokeMs(context: Context, v: Int) =
         prefs(context).edit().putInt("stroke_ms", v.coerceIn(MIN_STROKE_MS, MAX_STROKE_MS)).apply()
 
-    /** The fit of one hand (scale, turn, shift); anything missing or not a number gives no fit. */
-    fun fit(context: Context, left: Boolean): uniffi.ergokey_ffi.Fit {
+    // Typing behaviour. Each is a plain on/off or a small whole number; nothing here is typed text.
+    fun autoCapitalise(context: Context) = prefs(context).getBoolean("auto_caps", true)
+    fun setAutoCapitalise(context: Context, v: Boolean) = prefs(context).edit().putBoolean("auto_caps", v).apply()
+
+    fun swipeTyping(context: Context) = prefs(context).getBoolean("swipe_typing", true)
+    fun setSwipeTyping(context: Context, v: Boolean) = prefs(context).edit().putBoolean("swipe_typing", v).apply()
+
+    /** How big the dart characters are drawn: 0 small, 1 normal, 2 large. */
+    fun hintSize(context: Context) = prefs(context).getInt("hint_size", 1).coerceIn(0, 2)
+    fun setHintSize(context: Context, v: Int) = prefs(context).edit().putInt("hint_size", v.coerceIn(0, 2)).apply()
+
+    /**
+     * The fit of one hand on one keyboard (scale, turn, shift); anything missing or not a number gives
+     * no fit. It belongs to the keyboard file, so each keyboard keeps its own.
+     */
+    fun fit(context: Context, left: Boolean, layoutFile: String): uniffi.ergokey_ffi.Fit {
         val p = prefs(context)
-        val k = if (left) "fit_l_" else "fit_r_"
+        val k = fitKey(layoutFile, left)
         val v = listOf("scale", "rot", "ox", "oy").map { p.getFloat(k + it, Float.NaN) }
         if (v.any { !it.isFinite() }) return uniffi.ergokey_ffi.fitIdentity()
         return uniffi.ergokey_ffi.Fit(v[0].toDouble(), v[1].toDouble(), v[2].toDouble(), v[3].toDouble())
     }
 
-    fun setFit(context: Context, left: Boolean, f: uniffi.ergokey_ffi.Fit) {
-        val k = if (left) "fit_l_" else "fit_r_"
+    fun setFit(context: Context, left: Boolean, layoutFile: String, f: uniffi.ergokey_ffi.Fit) {
         val vals = listOf(f.scale, f.rotationDeg, f.offsetX, f.offsetY)
-        if (vals.any { !it.isFinite() }) return
+        if (vals.any { !it.isFinite() } || !LayoutStore.isKnown(context, layoutFile)) return
+        val k = fitKey(layoutFile, left)
         prefs(context).edit()
             .putFloat(k + "scale", vals[0].toFloat()).putFloat(k + "rot", vals[1].toFloat())
             .putFloat(k + "ox", vals[2].toFloat()).putFloat(k + "oy", vals[3].toFloat()).apply()
     }
 
-    fun resetFit(context: Context, left: Boolean) {
-        val k = if (left) "fit_l_" else "fit_r_"
-        prefs(context).edit().remove(k + "scale").remove(k + "rot").remove(k + "ox").remove(k + "oy").apply()
+    /** Forget a keyboard's fit: one hand, or both when [left] is null (also used when a keyboard is deleted). */
+    fun resetFit(context: Context, layoutFile: String, left: Boolean? = null) {
+        val e = prefs(context).edit()
+        for (l in if (left == null) listOf(false, true) else listOf(left)) {
+            val k = fitKey(layoutFile, l)
+            for (n in listOf("scale", "rot", "ox", "oy")) e.remove(k + n)
+        }
+        e.apply()
     }
+
+    private fun fitKey(layoutFile: String, left: Boolean) = "fit.$layoutFile." + (if (left) "l." else "r.")
 }
