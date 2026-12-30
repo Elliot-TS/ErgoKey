@@ -101,6 +101,7 @@ class ErgoKeyService : InputMethodService() {
         view?.strokesEnabled = field.wordFeatures
         if (!restarting) {
             shift = false
+            manualShift = false
             clearSwipe()
             view?.resetLayer()
             if (field.numeric) view?.showLayer("numeric")
