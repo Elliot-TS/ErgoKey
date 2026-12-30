@@ -82,12 +82,12 @@ class ErgoKeyService : InputMethodService() {
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         clearSwipe() // chips and the remembered word never carry into another field or a restart
+        field = FieldKind.of(info)
         if (Prefs.layoutFile(this) != layoutFile) {
             setInputView(onCreateInputView()) // the settings screen changed the layout
         }
         view?.setScreenWidthMm(Prefs.screenWidthMm(this))
         applySettings()
-        field = FieldKind.of(info)
         view?.secure = field.secure
         view?.strokesEnabled = field.wordFeatures
         if (!restarting) {

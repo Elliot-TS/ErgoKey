@@ -44,7 +44,14 @@ class KeyboardView(
 
     /** Mirror the layout for the left hand: anchored bottom-left, flipped. The core never knows. */
     var leftHanded = false
-        set(value) { field = value; presses.clear(); invalidate() }
+        set(value) {
+            if (field == value) return
+            field = value
+            presses.clear()
+            bandPointer = -1
+            bandPress = -2
+            invalidate()
+        }
     var haptics = true
     var showTrail = true
     var strokeMs = 200.0
@@ -305,8 +312,9 @@ class KeyboardView(
             val p = presses.valueAt(i)
             if (p.xs.size < 3) continue
             val path = Path()
-            path.moveTo(toPxX(p.xs[0]), toPxY(p.ys[0]))
-            for (j in 1 until p.xs.size) path.lineTo(toPxX(p.xs[j]), toPxY(p.ys[j]))
+            val from = maxOf(0, p.xs.size - 300)
+            path.moveTo(toPxX(p.xs[from]), toPxY(p.ys[from]))
+            for (j in from + 1 until p.xs.size) path.lineTo(toPxX(p.xs[j]), toPxY(p.ys[j]))
             canvas.drawPath(path, trailPaint)
         }
     }

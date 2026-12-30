@@ -39,7 +39,7 @@ class MainActivity : Activity() {
         }
 
         root.addView(heading("Layout"), LinearLayout.LayoutParams(match, wrap))
-        val layoutGroup = RadioGroup(this).apply { setPadding(pad, 0, pad, 0) }
+        val layoutGroup = RadioGroup(this).apply { setPadding(pad, 0, pad, 0); isSaveEnabled = false }
         val names = mapOf("QWERTY.json" to "QWERTY (with numbers layer)", "12-key.json" to "12 keys")
         for (file in Prefs.LAYOUTS) {
             layoutGroup.addView(RadioButton(this).apply {
@@ -48,11 +48,11 @@ class MainActivity : Activity() {
             })
         }
         layoutGroup.setOnCheckedChangeListener { g, id ->
-            Prefs.setLayoutFile(this, g.findViewById<View>(id).tag as String)
+            (g.findViewById<View>(id)?.tag as? String)?.let { Prefs.setLayoutFile(this, it) }
         }
         root.addView(layoutGroup, LinearLayout.LayoutParams(match, wrap))
         root.addView(check("Left-handed (mirror the keyboard)", Prefs.leftHanded(this)) { Prefs.setLeftHanded(this, it) }, LinearLayout.LayoutParams(match, wrap))
-        root.addView(check("Haptic feedback", Prefs.haptics(this)) { Prefs.setHaptics(this, it) }, LinearLayout.LayoutParams(match, wrap))
+        root.addView(check("Haptic feedback (also needs Android touch feedback on)", Prefs.haptics(this)) { Prefs.setHaptics(this, it) }, LinearLayout.LayoutParams(match, wrap))
         root.addView(check("Show the swipe trail", Prefs.trail(this)) { Prefs.setTrail(this, it) }, LinearLayout.LayoutParams(match, wrap))
 
         val speed = TextView(this).apply { setPadding(pad, pad, pad, 0) }
@@ -65,12 +65,12 @@ class MainActivity : Activity() {
             setPadding(pad, 0, pad, 0)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
-                    val ms = p + Prefs.MIN_STROKE_MS
-                    Prefs.setStrokeMs(this@MainActivity, ms)
-                    speedText(ms)
+                    speedText(p + Prefs.MIN_STROKE_MS)
                 }
                 override fun onStartTrackingTouch(s: SeekBar?) = Unit
-                override fun onStopTrackingTouch(s: SeekBar?) = Unit
+                override fun onStopTrackingTouch(s: SeekBar?) {
+                    Prefs.setStrokeMs(this@MainActivity, (s?.progress ?: return) + Prefs.MIN_STROKE_MS)
+                }
             })
         }
         root.addView(seek, LinearLayout.LayoutParams(match, wrap))
