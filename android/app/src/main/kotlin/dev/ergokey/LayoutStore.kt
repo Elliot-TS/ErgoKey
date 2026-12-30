@@ -47,9 +47,46 @@ object LayoutStore {
         }
     }
 
+    /** An engine for a layout with the chosen mapping (the file's default if that is gone); throws if the layout is unusable. */
+    fun newEngine(context: Context, name: String, words: uniffi.ergokey_ffi.Words?): uniffi.ergokey_ffi.Engine {
+        val text = read(context, name) ?: error("unknown or oversize layout")
+        val id = Prefs.mapping(context, name)
+        if (id.isNotEmpty()) {
+            try { return uniffi.ergokey_ffi.Engine.withMapping(text, id, words) } catch (e: Exception) { /* fall back to the default */ }
+        }
+        return uniffi.ergokey_ffi.Engine(text, words)
+    }
+
+    private class Maps(val stamp: Long, val list: List<uniffi.ergokey_ffi.MappingInfo>, val default: String)
+    private val mapsCache = HashMap<String, Maps>()
+
+    /** Mappings and default of a layout, parsed once per file version (the picker and main screen ask often); never throws. */
+    private fun maps(context: Context, name: String): Maps {
+        val stamp = try { file(context, name).lastModified() } catch (e: Exception) { 0L }
+        synchronized(mapsCache) { mapsCache[name]?.takeIf { it.stamp == stamp }?.let { return it } }
+        val m = try {
+            val r = read(context, name)?.let { inspectLayout(it) }
+            Maps(stamp, r?.mappings.orEmpty(), r?.defaultMapping.orEmpty())
+        } catch (e: Exception) {
+            Maps(stamp, emptyList(), "")
+        }
+        synchronized(mapsCache) { mapsCache[name] = m }
+        return m
+    }
+
+    /** The mappings a layout offers. */
+    fun mappings(context: Context, name: String): List<uniffi.ergokey_ffi.MappingInfo> = maps(context, name).list
+
+    /** The mapping in use: the chosen one if the file offers it, else the file's default. */
+    fun currentMapping(context: Context, name: String): uniffi.ergokey_ffi.MappingInfo? {
+        val m = maps(context, name)
+        val id = Prefs.mapping(context, name)
+        return m.list.firstOrNull { it.id == id } ?: m.list.firstOrNull { it.id == m.default } ?: m.list.firstOrNull()
+    }
+
     /** An engine for a layout without a word list (previews, the fit screen); null if it cannot be loaded. */
     fun engine(context: Context, name: String): uniffi.ergokey_ffi.Engine? = try {
-        read(context, name)?.let { uniffi.ergokey_ffi.Engine(it, null) }
+        newEngine(context, name, null)
     } catch (e: Exception) {
         null
     }
@@ -101,6 +138,7 @@ object LayoutStore {
         d.mkdirs()
         d.listFiles { f -> f.name.endsWith(".tmp") }?.forEach { it.delete() }
         val name = (1..MAX_CUSTOM).map { "custom-$it.json" }.firstOrNull { !file(context, it).exists() } ?: return null
+        Prefs.setMapping(context, name, "")
         Prefs.resetFit(context, name) // a new file never inherits the fit of an earlier one in its slot
         val tmp = File(d, "$name.tmp")
         return try {

@@ -96,7 +96,8 @@ class MainActivity : Activity() {
         val detail = try {
             engine?.let { "%d keys · %.1f mm".format(java.util.Locale.ROOT, it.keys("base").size, it.keyDiameter("base")) }
         } catch (e: Exception) { null }
-        row.addView(ui.labels(LayoutStore.title(this, file), detail), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val map = LayoutStore.currentMapping(this, file)?.takeIf { LayoutStore.mappings(this, file).size > 1 }?.name
+        row.addView(ui.labels(LayoutStore.title(this, file), listOfNotNull(detail, map?.let { "types: $it" }).joinToString(" · ").ifEmpty { null }), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         card.addView(row, ui.lp())
         val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         buttons.addView(ui.button("Change keyboard", true) { startActivity(Intent(this, LayoutPickerActivity::class.java)) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = ui.dp(8) })

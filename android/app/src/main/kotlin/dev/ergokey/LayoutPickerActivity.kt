@@ -118,10 +118,31 @@ class LayoutPickerActivity : Activity() {
             engine?.let { "%d keys · %.1f mm keys".format(java.util.Locale.ROOT, it.keys("base").size, it.keyDiameter("base")) } ?: "Cannot be loaded"
         } catch (e: Exception) { "Cannot be loaded" }
         card.addView(ui.labels(LayoutStore.title(this, file), if (selected) "In use · $detail" else detail), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val maps = LayoutStore.mappings(this, file)
+        if (maps.size > 1) {
+            card.addView(ui.button("Mapping") { chooseMapping(file, maps) }.apply { minWidth = 0; minimumWidth = 0 })
+        }
         if (!LayoutStore.isBundled(file)) {
             card.addView(ui.button("Delete") { confirmDelete(file) }.apply { minWidth = 0; minimumWidth = 0 })
         }
         return card
+    }
+
+    /** A second step: which mapping (what the keys type) this keyboard uses. The shape and the fit stay. */
+    private fun chooseMapping(file: String, maps: List<uniffi.ergokey_ffi.MappingInfo>) {
+        val current = LayoutStore.currentMapping(this, file)
+        AlertDialog.Builder(this)
+            .setTitle("What the keys type")
+            .setSingleChoiceItems(maps.map { it.name }.toTypedArray(), maps.indexOfFirst { it.id == current?.id }) { d, i ->
+                Prefs.setMapping(this, file, maps[i].id)
+                d.dismiss()
+                fill()
+            }
+            .setNegativeButton("Cancel", null)
+            .create().also {
+                it.show()
+                it.window?.decorView?.filterTouchesWhenObscured = true
+            }
     }
 
     private fun pickFile() {
@@ -199,6 +220,7 @@ class LayoutPickerActivity : Activity() {
             .setMessage("Its saved fit goes with it.")
             .setPositiveButton("Delete") { _, _ ->
                 Prefs.resetFit(this, file)
+                Prefs.setMapping(this, file, "")
                 if (Prefs.layoutFile(this) == file) Prefs.setLayoutFile(this, LayoutStore.BUNDLED[0])
                 LayoutStore.delete(this, file)
                 fill()

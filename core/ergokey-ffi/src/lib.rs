@@ -5,6 +5,7 @@ use ergokey_core::decoder::{decode, LetterMap, MAX_TRACE_POINTS};
 use ergokey_core::gesture::{classify, Gesture as CoreGesture, GestureParams, Sample};
 use ergokey_core::layout::{Action, Label, Layout, Page};
 use ergokey_core::lexicon::Lexicon;
+use ergokey_core::package::Package;
 use ergokey_core::transform::{Area, Hand, Transform};
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -227,6 +228,33 @@ pub struct LayoutReport {
     pub errors: Vec<String>,
     pub warnings: Vec<String>,
     pub entered_texts: Vec<String>,
+    /// The mappings the file offers (a version 1 file has one, `default`), and the one used first.
+    pub mappings: Vec<MappingInfo>,
+    pub default_mapping: String,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct MappingInfo {
+    pub id: String,
+    pub name: String,
+}
+
+fn mapping_infos(p: &Package) -> Vec<MappingInfo> {
+    p.mappings
+        .iter()
+        .map(|(id, m)| MappingInfo {
+            id: id.clone(),
+            name: shown(&m.name),
+        })
+        .collect()
+}
+
+/// The mappings a layout file offers; empty if it cannot be read.
+#[uniffi::export]
+pub fn layout_mappings(layout_json: String) -> Vec<MappingInfo> {
+    Package::parse(&layout_json)
+        .map(|p| mapping_infos(&p))
+        .unwrap_or_default()
 }
 
 /// Text taken from a file, made safe to show: no control or hidden characters, at most 120 characters.
@@ -252,8 +280,8 @@ fn shown(s: &str) -> String {
 /// come back with `ok = false` and the reasons.
 #[uniffi::export]
 pub fn inspect_layout(layout_json: String) -> LayoutReport {
-    let layout = match Layout::parse(&layout_json) {
-        Ok(l) => l,
+    let package = match Package::parse(&layout_json) {
+        Ok(p) => p,
         Err(e) => {
             return LayoutReport {
                 ok: false,
@@ -261,10 +289,12 @@ pub fn inspect_layout(layout_json: String) -> LayoutReport {
                 errors: vec![shown(&e.to_string())],
                 warnings: vec![],
                 entered_texts: vec![],
+                mappings: vec![],
+                default_mapping: String::new(),
             }
         }
     };
-    let report = layout.validate();
+    let report = package.validate();
     let mut errors = vec![];
     let mut warnings = vec![];
     for i in &report.issues {
@@ -275,10 +305,12 @@ pub fn inspect_layout(layout_json: String) -> LayoutReport {
     }
     LayoutReport {
         ok: !report.has_errors(),
-        name: layout.name.clone().unwrap_or_default(),
+        name: package.name.clone().unwrap_or_default(),
         errors,
         warnings,
-        entered_texts: layout.entered_texts(),
+        entered_texts: package.entered_texts(),
+        mappings: mapping_infos(&package),
+        default_mapping: package.default_mapping.clone(),
     }
 }
 
@@ -289,23 +321,23 @@ pub struct Engine {
     letters: HashMap<String, LetterMap>,
 }
 
-#[uniffi::export]
 impl Engine {
-    /// Parse and validate a layout. Layouts with validation errors are refused.
-    #[uniffi::constructor]
-    pub fn new(layout_json: String, words: Option<Arc<Words>>) -> Result<Arc<Engine>, EngineError> {
-        let layout = Layout::parse(&layout_json).map_err(|e| EngineError::BadLayout {
-            reason: e.to_string(),
-        })?;
+    fn build(
+        layout_json: &str,
+        mapping: Option<&str>,
+        words: Option<Arc<Words>>,
+    ) -> Result<Arc<Engine>, EngineError> {
+        let bad = |reason: String| EngineError::BadLayout { reason };
+        let layout = Package::parse(layout_json)
+            .and_then(|p| p.layout(mapping))
+            .map_err(|e| bad(shown(&e.to_string())))?;
         let report = layout.validate();
         if let Some(issue) = report
             .issues
             .iter()
             .find(|i| i.severity == ergokey_core::layout::Severity::Error)
         {
-            return Err(EngineError::BadLayout {
-                reason: issue.message.clone(),
-            });
+            return Err(bad(shown(&issue.message)));
         }
         let mut letters = HashMap::new();
         letters.insert("base".to_string(), LetterMap::new(&layout.base));
@@ -317,6 +349,25 @@ impl Engine {
             words,
             letters,
         }))
+    }
+}
+
+#[uniffi::export]
+impl Engine {
+    /// Parse and validate a layout. Layouts with validation errors are refused.
+    #[uniffi::constructor]
+    pub fn new(layout_json: String, words: Option<Arc<Words>>) -> Result<Arc<Engine>, EngineError> {
+        Self::build(&layout_json, None, words)
+    }
+
+    /// Like [`new`](Self::new) with one of the file's mappings; an unknown mapping is refused.
+    #[uniffi::constructor]
+    pub fn with_mapping(
+        layout_json: String,
+        mapping: String,
+        words: Option<Arc<Words>>,
+    ) -> Result<Arc<Engine>, EngineError> {
+        Self::build(&layout_json, Some(&mapping), words)
     }
 
     /// Reference screen size in millimetres: width, height.
@@ -1105,5 +1156,37 @@ mod fit_tests {
         let (t1, t2, t_half) = (first_dart(1.0), first_dart(2.0), first_dart(0.5));
         assert!((t1 / t2 - 2.0).abs() < 0.2, "{t1} {t2}");
         assert!((t_half / t1 - 2.0).abs() < 0.2, "{t_half} {t1}");
+    }
+}
+
+#[cfg(test)]
+mod mapping_tests {
+    use super::*;
+
+    const V2: &str = r#"{"format":"thumb-keyboard","version":2,"id":"mini","name":"Mini",
+      "geometry":{"screen":{"width":60,"height":130},"keyDiameter":8,"swipeThreshold":3,
+        "pages":{"base":{"keys":[{"id":"a1","x":10,"y":10},{"id":"a2","x":30,"y":10}]}}},
+      "mappings":{"default":"abc","items":{
+        "abc":{"name":"ABC","pages":{"base":{"a1":{"tap":"a"},"a2":{"tap":"b"}}}},
+        "xyz":{"name":"XYZ","pages":{"base":{"a1":{"tap":"x"},"a2":{"tap":"y"}}}}}}}"#;
+
+    #[test]
+    fn inspect_lists_mappings_and_engine_uses_the_chosen_one() {
+        let r = inspect_layout(V2.into());
+        assert!(r.ok, "{:?}", r.errors);
+        assert_eq!(r.mappings.len(), 2);
+        assert_eq!(r.default_mapping, "abc");
+        let e = Engine::with_mapping(V2.into(), "xyz".into(), None).unwrap();
+        let d = Engine::new(V2.into(), None).unwrap();
+        assert_eq!(
+            e.resolve("base".into(), 0, 0.0, 0.0, 1.0),
+            Output::Text { text: "x".into() }
+        );
+        assert_eq!(
+            d.resolve("base".into(), 0, 0.0, 0.0, 1.0),
+            Output::Text { text: "a".into() }
+        );
+        assert!(Engine::with_mapping(V2.into(), "nope".into(), None).is_err());
+        assert_eq!(layout_mappings("garbage".into()).len(), 0);
     }
 }

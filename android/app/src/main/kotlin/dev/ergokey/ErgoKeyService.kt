@@ -21,6 +21,7 @@ class ErgoKeyService : InputMethodService() {
             view?.shifted = v
         }
     private var layoutFile = LayoutStore.BUNDLED[0]
+    private var mappingId = ""
     private var manualShift = false
     private var lastCursor = -1 // where the cursor sat after the last swiped word, once the editor reports it
 
@@ -43,7 +44,7 @@ class ErgoKeyService : InputMethodService() {
     }
 
     private fun loadEngine(name: String): Engine? = try {
-        Engine(LayoutStore.read(this, name) ?: error("unknown or oversize layout"), words)
+        LayoutStore.newEngine(this, name, words)
     } catch (e: Exception) {
         Log.e(TAG, "cannot load layout $name", e)
         null
@@ -51,9 +52,11 @@ class ErgoKeyService : InputMethodService() {
 
     override fun onCreateInputView(): View {
         layoutFile = Prefs.layoutFile(this)
+        mappingId = Prefs.mapping(this, layoutFile)
         val engine = loadEngine(layoutFile)
             ?: loadEngine(LayoutStore.BUNDLED[0].also { layoutFile = it; Prefs.setLayoutFile(this, it) })
             ?: error("bundled layout QWERTY.json is unusable")
+        mappingId = Prefs.mapping(this, layoutFile) // after a fallback the layout may have changed
         return KeyboardView(this, engine, Prefs.screenWidthMm(this), ::onOutput, ::onWord, host).also {
             it.secure = field.secure // the view is rebuilt on rotation, folding, theme change
             it.strokesEnabled = field.wordFeatures && Prefs.swipeTyping(this)
@@ -93,7 +96,7 @@ class ErgoKeyService : InputMethodService() {
         super.onStartInputView(info, restarting)
         clearSwipe() // candidates and the remembered word never carry into another field or a restart
         field = FieldKind.of(info)
-        if (Prefs.layoutFile(this) != layoutFile) {
+        if (Prefs.layoutFile(this) != layoutFile || Prefs.mapping(this, layoutFile) != mappingId) {
             setInputView(onCreateInputView()) // the settings screen changed the layout
         }
         view?.setScreenWidthMm(Prefs.screenWidthMm(this))
