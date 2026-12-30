@@ -51,6 +51,16 @@ object Prefs {
     const val MAX_STROKE_MS = 600
     const val DEFAULT_STROKE_MS = 200
 
+    /** A theme id from [Themes], or [Themes.SYSTEM]; a missing or unknown saved value means follow the system. */
+    fun themeId(context: Context): String {
+        val v = prefs(context).getString("theme", Themes.SYSTEM)
+        return if (v == Themes.SYSTEM || Themes.all.any { it.id == v }) v!! else Themes.SYSTEM
+    }
+    fun setThemeId(context: Context, id: String) {
+        if (id == Themes.SYSTEM || Themes.all.any { it.id == id }) prefs(context).edit().putString("theme", id).apply()
+    }
+    fun theme(context: Context): Theme = Themes.resolve(context, themeId(context))
+
     fun leftHanded(context: Context) = prefs(context).getBoolean("left_handed", false)
     fun setLeftHanded(context: Context, v: Boolean) = prefs(context).edit().putBoolean("left_handed", v).apply()
 

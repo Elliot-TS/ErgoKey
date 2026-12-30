@@ -67,6 +67,7 @@ class ErgoKeyService : InputMethodService() {
     /** Copy the saved settings into the view. */
     private fun applySettings() {
         val v = view ?: return
+        v.theme = Prefs.theme(this)
         v.leftHanded = Prefs.leftHanded(this)
         v.fit = Prefs.fit(this, v.leftHanded)
         v.haptics = Prefs.haptics(this)

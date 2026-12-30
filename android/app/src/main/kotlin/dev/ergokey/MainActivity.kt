@@ -65,6 +65,16 @@ class MainActivity : Activity() {
         refreshLayouts = ::fillLayouts
         fillLayouts()
         root.addView(layoutGroup, LinearLayout.LayoutParams(match, wrap))
+        root.addView(heading("Theme"), LinearLayout.LayoutParams(match, wrap))
+        val themes = RadioGroup(this).apply { setPadding(pad, 0, pad, 0) }
+        (listOf(Themes.SYSTEM to "Follow the system") + Themes.all.map { it.id to it.name }).forEach { (id, label) ->
+            themes.addView(RadioButton(this).apply {
+                text = label; tag = id; this.id = View.generateViewId()
+                isChecked = Prefs.themeId(this@MainActivity) == id
+            })
+        }
+        themes.setOnCheckedChangeListener { g, i -> (g.findViewById<View>(i)?.tag as? String)?.let { Prefs.setThemeId(this, it) } }
+        root.addView(themes, LinearLayout.LayoutParams(match, wrap))
         root.addView(android.widget.Button(this).apply {
             text = "Adjust fit\u2026"
             setOnClickListener { startActivity(Intent(this@MainActivity, FitActivity::class.java)) }
