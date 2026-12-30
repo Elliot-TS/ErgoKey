@@ -10,8 +10,9 @@ use std::collections::BTreeMap;
 /// from the touch-down point.
 pub const HIT_RADIUS_FACTOR: f64 = 0.575;
 
-/// Keys closer together than this fraction of the key diameter overlap.
-const OVERLAP_FACTOR: f64 = 1.0;
+/// Keys closer together than this fraction of the key diameter overlap. Slightly under 1 so
+/// tightly packed keys that merely touch (or differ by rounding) are accepted.
+const OVERLAP_FACTOR: f64 = 0.97;
 
 /// Two dart directions closer than this many degrees are hard to tell apart.
 const MIN_DART_SEPARATION_DEG: f64 = 30.0;

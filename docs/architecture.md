@@ -40,9 +40,9 @@ Rules:
 
 ## 3. Coordinates
 
-- **Layout frame:** millimetres, origin bottom-left of the layout's reference screen, y up, angles 0° right and 90° up counter-clockwise. Layouts are anchored to the **bottom-right** corner and never scaled.
+- **Layout frame:** millimetres, origin bottom-left of the layout's reference screen, y up, angles 0° right and 90° up counter-clockwise. Layouts are anchored to the **bottom-right** corner. The shell converts millimetres to pixels with one factor, the screen's short side divided by its calibrated width in mm, so rotation and window size do not change key size.
 - **Anchor frame:** layout coordinates relative to the bottom-right of the reference screen: `r = (x − screen.width, y)`. Right-hand keys have `r.x ≤ 0`.
-- **Device frame:** millimetres, origin at the bottom-right of the physical display, y up. Pixels convert with the display's real density (`pxPerMm`).
+- **Device frame:** millimetres, origin at the bottom-right of the physical display, y up. Pixels convert with `pxPerMm = view width ÷ calibrated screen width (mm)`; the screen width is a user setting, defaulting to the width Android reports, because reported densities are unreliable. Layout `y = 0` is the bottom of the keyboard area above the navigation bar, not the lowest key.
 
 ## 4. Fit transform
 

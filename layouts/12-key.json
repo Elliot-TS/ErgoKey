@@ -1,16 +1,16 @@
-{ "format": "thumb-keyboard", "version": 1, "name": "12 Keys", "screen": { "width": 70, "height": 155 }, "keyDiameter": 10, "swipeThreshold": 3,
+{ "format": "thumb-keyboard", "version": 1, "name": "12 Keys", "screen": { "width": 52.5, "height": 116.25 }, "keyDiameter": 7.5, "swipeThreshold": 2.25,
  "keys": [
-  {"x":33.14,"y":63.93,"tap":"a","swipes":[{"angle":24.9,"label":"m"},{"angle":204.9,"label":"^"},{"angle":329.8,"label":"f"},{"angle":149.8,"label":"~"},{"angle":262.6,"label":"x"},{"angle":82.6,"label":"u"}]},
-  {"x":43.99,"y":68.08,"tap":"o","swipes":[{"angle":17,"label":"p"},{"angle":197,"label":{"accent":"̧","text":"¸"}},{"angle":318.3,"label":"z"},{"angle":138.3,"label":{"accent":"̊","text":"˚"}},{"angle":253.3,"label":"-"},{"angle":73.3,"label":{"accent":"̌","text":"ˇ"}}]},
-  {"x":53.97,"y":70.48,"tap":"s","swipes":[{"angle":10,"label":";"},{"angle":190,"label":":"},{"angle":270,"label":"q"},{"angle":90,"label":{"accent":"̀","text":"ˋ"}},{"angle":253.9,"label":null},{"angle":73.9,"label":{"accent":"́","text":"´"}}]},
-  {"x":23.28,"y":58.53,"tap":"e","swipes":[{"angle":32.5,"label":"d"},{"angle":212.5,"label":{"accent":"̈","text":"¨"}},{"angle":337.2,"label":"w"},{"angle":157.2,"label":{"accent":"̂","text":"ˆ"}},{"angle":270.1,"label":"c"},{"angle":90.1,"label":{"accent":"̃","text":"˜"}}]},
-  {"x":51.45,"y":60.77,"tap":"h","swipes":[{"angle":9.3,"label":")"},{"angle":189.3,"label":"_"},{"angle":312.9,"label":"]"},{"angle":132.9,"label":"'"},{"angle":256.9,"label":"}"},{"angle":76.9,"label":"\""}]},
-  {"x":15.1,"y":52.6,"tap":"i","swipes":[{"angle":39.4,"label":"g"},{"angle":219.4,"label":"+"},{"angle":336.7,"label":"j"},{"angle":156.7,"label":"@"},{"angle":291.9,"label":"&"},{"angle":111.9,"label":"%"}]},
-  {"x":32.17,"y":53.8,"tap":" ","swipes":[{"angle":30.5,"label":{"action":"right"}},{"angle":210.5,"label":{"action":"left"}},{"angle":326.7,"label":"\n"},{"angle":146.7,"label":{"action":"shift"}},{"angle":266.4,"label":{"action":"down"}},{"angle":86.4,"label":{"action":"up"}}]},
-  {"x":41.55,"y":58.2,"tap":"n","swipes":[{"angle":19.8,"label":"b"},{"angle":199.8,"label":","},{"angle":321.7,"label":"!"},{"angle":141.7,"label":"?"},{"angle":258.9,"label":"."},{"angle":78.9,"label":"y"}]},
-  {"x":23.93,"y":47.88,"tap":"t","swipes":[{"angle":40.9,"label":"v"},{"angle":220.9,"label":"("},{"angle":327,"label":"{"},{"angle":147,"label":"\\"},{"angle":276.9,"label":"["},{"angle":96.9,"label":"k"}]},
-  {"x":40.02,"y":47.54,"tap":"r","swipes":[{"angle":27.8,"label":"6"},{"angle":207.8,"label":"*"},{"angle":316.2,"label":"|"},{"angle":136.2,"label":"4"},{"angle":264.8,"label":"$"},{"angle":84.8,"label":"5"}]},
-  {"x":49.45,"y":50.96,"tap":"l","swipes":[{"angle":12.1,"label":"9"},{"angle":192.1,"label":"="},{"angle":313.2,"label":">"},{"angle":133.2,"label":"7"},{"angle":260,"label":"<"},{"angle":80,"label":"8"}]},
-  {"x":31.87,"y":41.71,"tap":{"action":"backspace"},"swipes":[{"angle":43.4,"label":"3"},{"angle":223.4,"label":"/"},{"angle":317.3,"label":"#"},{"angle":137.3,"label":"1"},{"angle":270.8,"label":"0"},{"angle":90.8,"label":"2"}]}
+  {"x":24.86,"y":47.95,"tap":"a","swipes":[{"angle":24.9,"label":"m"},{"angle":204.9,"label":"^"},{"angle":329.8,"label":"f"},{"angle":149.8,"label":"~"},{"angle":262.6,"label":"x"},{"angle":82.6,"label":"u"}]},
+  {"x":32.99,"y":51.06,"tap":"o","swipes":[{"angle":17,"label":"p"},{"angle":197,"label":{"accent":"̧","text":"¸"}},{"angle":318.3,"label":"z"},{"angle":138.3,"label":{"accent":"̊","text":"˚"}},{"angle":253.3,"label":"-"},{"angle":73.3,"label":{"accent":"̌","text":"ˇ"}}]},
+  {"x":40.48,"y":52.86,"tap":"s","swipes":[{"angle":10,"label":";"},{"angle":190,"label":":"},{"angle":270,"label":"q"},{"angle":90,"label":{"accent":"̀","text":"ˋ"}},{"angle":253.9,"label":null},{"angle":73.9,"label":{"accent":"́","text":"´"}}]},
+  {"x":17.46,"y":43.9,"tap":"e","swipes":[{"angle":32.5,"label":"d"},{"angle":212.5,"label":{"accent":"̈","text":"¨"}},{"angle":337.2,"label":"w"},{"angle":157.2,"label":{"accent":"̂","text":"ˆ"}},{"angle":270.1,"label":"c"},{"angle":90.1,"label":{"accent":"̃","text":"˜"}}]},
+  {"x":38.59,"y":45.58,"tap":"h","swipes":[{"angle":9.3,"label":")"},{"angle":189.3,"label":"_"},{"angle":312.9,"label":"]"},{"angle":132.9,"label":"'"},{"angle":256.9,"label":"}"},{"angle":76.9,"label":"\""}]},
+  {"x":11.32,"y":39.45,"tap":"i","swipes":[{"angle":39.4,"label":"g"},{"angle":219.4,"label":"+"},{"angle":336.7,"label":"j"},{"angle":156.7,"label":"@"},{"angle":291.9,"label":"&"},{"angle":111.9,"label":"%"}]},
+  {"x":24.13,"y":40.35,"tap":" ","swipes":[{"angle":30.5,"label":{"action":"right"}},{"angle":210.5,"label":{"action":"left"}},{"angle":326.7,"label":"\n"},{"angle":146.7,"label":{"action":"shift"}},{"angle":266.4,"label":{"action":"down"}},{"angle":86.4,"label":{"action":"up"}}]},
+  {"x":31.16,"y":43.65,"tap":"n","swipes":[{"angle":19.8,"label":"b"},{"angle":199.8,"label":","},{"angle":321.7,"label":"!"},{"angle":141.7,"label":"?"},{"angle":258.9,"label":"."},{"angle":78.9,"label":"y"}]},
+  {"x":17.95,"y":35.91,"tap":"t","swipes":[{"angle":40.9,"label":"v"},{"angle":220.9,"label":"("},{"angle":327,"label":"{"},{"angle":147,"label":"\\"},{"angle":276.9,"label":"["},{"angle":96.9,"label":"k"}]},
+  {"x":30.02,"y":35.66,"tap":"r","swipes":[{"angle":27.8,"label":"6"},{"angle":207.8,"label":"*"},{"angle":316.2,"label":"|"},{"angle":136.2,"label":"4"},{"angle":264.8,"label":"$"},{"angle":84.8,"label":"5"}]},
+  {"x":37.09,"y":38.22,"tap":"l","swipes":[{"angle":12.1,"label":"9"},{"angle":192.1,"label":"="},{"angle":313.2,"label":">"},{"angle":133.2,"label":"7"},{"angle":260,"label":"<"},{"angle":80,"label":"8"}]},
+  {"x":23.9,"y":31.28,"tap":{"action":"backspace"},"swipes":[{"angle":43.4,"label":"3"},{"angle":223.4,"label":"/"},{"angle":317.3,"label":"#"},{"angle":137.3,"label":"1"},{"angle":270.8,"label":"0"},{"angle":90.8,"label":"2"}]}
  ]
 }

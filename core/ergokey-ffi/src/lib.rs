@@ -205,7 +205,7 @@ mod tests {
     fn layer_key_captions() {
         let e = qwerty();
         assert!(e.keys("numeric".into()).iter().any(|k| k.label == "abc"));
-        assert_eq!(e.screen_mm(), vec![70.0, 155.0]);
+        assert_eq!(e.screen_mm(), vec![52.5, 116.25]);
         let r = e.y_range_mm();
         assert!(r[0] < r[1] && r[0] > 0.0);
     }
