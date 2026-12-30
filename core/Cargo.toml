@@ -1,5 +1,5 @@
 [workspace]
-members = ["ergokey-core"]
+members = ["ergokey-core", "ergokey-ffi"]
 resolver = "2"
 
 [workspace.package]

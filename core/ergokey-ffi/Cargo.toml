@@ -1,0 +1,18 @@
+[package]
+name = "ergokey-ffi"
+description = "UniFFI bindings exposing ergokey-core to Kotlin (and later Swift)"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+
+[dependencies]
+ergokey-core = { path = "../ergokey-core" }
+uniffi = { version = "0.29", features = ["cli"] }
+thiserror = "2"
