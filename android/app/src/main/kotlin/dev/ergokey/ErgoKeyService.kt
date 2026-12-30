@@ -24,11 +24,12 @@ class ErgoKeyService : InputMethodService() {
 
     override fun onCreateInputView(): View {
         val engine = loadEngine("QWERTY.json") ?: error("bundled layout QWERTY.json is unusable")
-        return KeyboardView(this, engine, ::onOutput).also { view = it }
+        return KeyboardView(this, engine, Prefs.screenWidthMm(this), ::onOutput).also { view = it }
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        view?.setScreenWidthMm(Prefs.screenWidthMm(this))
         if (!restarting) {
             shift = false
             view?.resetLayer()

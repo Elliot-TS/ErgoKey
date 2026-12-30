@@ -16,20 +16,24 @@ import uniffi.ergokey_ffi.Output
  * Draws the keys of the active layer and turns each touch into a core call.
  *
  * Layout millimetres map to pixels anchored at the bottom-right of the area above the
- * navigation bar, as the layout format specifies: px = W - (screenWidth - x) * scale.
+ * navigation bar, as the layout format specifies: px = W - (screenWidth - x) * scale, where
+ * the scale makes the real screen width equal `screenWidthMm`. y is measured up from the
+ * bottom of that area, so keys keep the height above the bottom that the layout gives them.
  * Every finger is tracked on its own, so fast typing with overlapping touches works.
  */
 @SuppressLint("ViewConstructor")
 class KeyboardView(
     context: Context,
     private val engine: Engine,
+    screenWidthMm: Float,
     private val emit: (Output) -> Unit,
 ) : View(context) {
     private class Press(val key: Int, val downX: Double, val downY: Double)
 
     private var layer = "base"
     private val screenW = engine.screenMm()[0]
-    private val pxPerMm = context.resources.displayMetrics.xdpi / 25.4f
+    private var screenMm = screenWidthMm
+    private var pxPerMm = 1f
 
     // Cached so drawing does not cross the FFI boundary every frame.
     private val keyCache = HashMap<String, List<KeyView>>()
@@ -46,10 +50,9 @@ class KeyboardView(
 
     private val presses = SparseArray<Press>()
 
-    /** Margin (mm) around the keys. The range covers every layer so the view never resizes. */
-    private val margin = 2.0
-    private val loMm = engine.yRangeMm()[0] - margin
-    private val hiMm = engine.yRangeMm()[1] + margin
+    /** The view spans the layout's own bottom (y = 0) up to just above the highest key of any layer. */
+    private val loMm = 0.0
+    private val hiMm = engine.yRangeMm()[1] + 2.0
 
     private var navInset = 0
 
@@ -71,7 +74,17 @@ class KeyboardView(
         invalidate()
     }
 
+    /** Change the real screen width, e.g. after calibration. */
+    fun setScreenWidthMm(mm: Float) {
+        if (mm != screenMm) {
+            screenMm = mm
+            requestLayout()
+            invalidate()
+        }
+    }
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        pxPerMm = MeasureSpec.getSize(widthMeasureSpec) / screenMm
         val h = ((hiMm - loMm) * pxPerMm).toInt() + navInset
         setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), h)
     }

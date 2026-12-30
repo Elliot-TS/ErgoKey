@@ -82,6 +82,8 @@ Full-screen view that draws the keyboard in the app (not the real IME) so it can
 - **Reset** and **Done**.
 - Stored **per hand** (right and left have separate fits), because mirroring a right-hand fit does not suit the other thumb. Later, possibly per orientation.
 
+**Real size.** Android's reported pixel density is often wrong, so the fit screen also has a *screen width (mm)* setting with a 30 mm ruler bar to hold against a real ruler, as in the layout designer. Everything is sized from it: the layout's reference width is mapped onto the real screen width, and the keys keep the height above the bottom edge that the layout gives them. Until the fit screen exists, the test app has the same field.
+
 The layout file is never modified; fit lives in settings. Maths: [architecture §4](architecture.md#4-fit-transform).
 
 ## 6. Layouts
