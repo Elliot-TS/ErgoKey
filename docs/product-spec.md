@@ -77,6 +77,7 @@ One slider drives three values that the research found interact. Defaults come f
 Full-screen view that draws the keyboard in the app (not the real IME) so it can be dragged.
 
 - **Scale** (pinch), **position** (drag), **rotation** (twist). v1 has no sliders.
+- A dashed box around the keyboard has corner handles (drag to resize about the opposite corner) and a round handle above it (drag to turn about the centre).
 - Two fingers resize and turn the keyboard about the point under the middle of the fingers, and follow it as the fingers move, so both fingers stay on the same points of the keyboard (as on a map). Only `(scale, rotation, offset)` is stored.
 - Live preview of key size in real millimetres; sanity limits prevent keys leaving the screen or shrinking below a usable size.
 - **Reset** and **Done**.
