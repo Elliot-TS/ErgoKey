@@ -1,4 +1,4 @@
-{ "format": "thumb-keyboard", "version": 1, "name": "Qwerty", "screen": {"width":70,"height":155}, "keyDiameter": 8, "swipeThreshold": 3,
+{ "format": "thumb-keyboard", "version": 1, "name": "Qwerty", "screen": { "width": 70, "height": 155 }, "keyDiameter": 8, "swipeThreshold": 3,
  "keys": [
   {"x":51.52,"y":76.79,"tap":"o"},
   {"x":59.32,"y":78.67,"tap":"p"},

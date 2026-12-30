@@ -54,6 +54,8 @@ Shift applies to the next string label: it is uppercased if the result is one ch
 
 `layers` maps a layer name to an object with its own `name` (short label shown to the user), `keyDiameter`, `swipeThreshold` and `keys`, using the same coordinates and key rules as the top level. Only one layer is shown at a time. A layer stays active until a `layer` action switches away; the layer `"base"` is the top-level `keys`. Readers that do not know layers ignore the field and treat the `layer` action as doing nothing, so the format stays version 1.
 
+A key whose tap or swipe is a `layer` action is drawn with a short label: the target layer's `name`, or `abc` for `"base"`.
+
 A layer should contain a key whose label is `{"action":"layer","layer":"base"}`, or the user cannot return.
 
 ## Example
