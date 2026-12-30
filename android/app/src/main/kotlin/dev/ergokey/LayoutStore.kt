@@ -57,17 +57,31 @@ object LayoutStore {
         return uniffi.ergokey_ffi.Engine(text, words)
     }
 
-    /** The mappings a layout offers and which one is in use. */
-    fun mappings(context: Context, name: String): List<uniffi.ergokey_ffi.MappingInfo> =
-        try { read(context, name)?.let { uniffi.ergokey_ffi.layoutMappings(it) } ?: emptyList() } catch (e: Exception) { emptyList() }
+    private class Maps(val stamp: Long, val list: List<uniffi.ergokey_ffi.MappingInfo>, val default: String)
+    private val mapsCache = HashMap<String, Maps>()
 
+    /** Mappings and default of a layout, parsed once per file version (the picker and main screen ask often); never throws. */
+    private fun maps(context: Context, name: String): Maps {
+        val stamp = try { file(context, name).lastModified() } catch (e: Exception) { 0L }
+        synchronized(mapsCache) { mapsCache[name]?.takeIf { it.stamp == stamp }?.let { return it } }
+        val m = try {
+            val r = read(context, name)?.let { inspectLayout(it) }
+            Maps(stamp, r?.mappings.orEmpty(), r?.defaultMapping.orEmpty())
+        } catch (e: Exception) {
+            Maps(stamp, emptyList(), "")
+        }
+        synchronized(mapsCache) { mapsCache[name] = m }
+        return m
+    }
+
+    /** The mappings a layout offers. */
+    fun mappings(context: Context, name: String): List<uniffi.ergokey_ffi.MappingInfo> = maps(context, name).list
+
+    /** The mapping in use: the chosen one if the file offers it, else the file's default. */
     fun currentMapping(context: Context, name: String): uniffi.ergokey_ffi.MappingInfo? {
-        val all = mappings(context, name)
+        val m = maps(context, name)
         val id = Prefs.mapping(context, name)
-        return all.firstOrNull { it.id == id } ?: try {
-            val d = read(context, name)?.let { inspectLayout(it).defaultMapping }
-            all.firstOrNull { it.id == d } ?: all.firstOrNull()
-        } catch (e: Exception) { all.firstOrNull() }
+        return m.list.firstOrNull { it.id == id } ?: m.list.firstOrNull { it.id == m.default } ?: m.list.firstOrNull()
     }
 
     /** An engine for a layout without a word list (previews, the fit screen); null if it cannot be loaded. */

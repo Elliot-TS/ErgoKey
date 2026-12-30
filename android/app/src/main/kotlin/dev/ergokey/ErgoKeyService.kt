@@ -56,6 +56,7 @@ class ErgoKeyService : InputMethodService() {
         val engine = loadEngine(layoutFile)
             ?: loadEngine(LayoutStore.BUNDLED[0].also { layoutFile = it; Prefs.setLayoutFile(this, it) })
             ?: error("bundled layout QWERTY.json is unusable")
+        mappingId = Prefs.mapping(this, layoutFile) // after a fallback the layout may have changed
         return KeyboardView(this, engine, Prefs.screenWidthMm(this), ::onOutput, ::onWord, host).also {
             it.secure = field.secure // the view is rebuilt on rotation, folding, theme change
             it.strokesEnabled = field.wordFeatures && Prefs.swipeTyping(this)

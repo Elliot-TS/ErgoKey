@@ -337,7 +337,7 @@ impl Engine {
             .iter()
             .find(|i| i.severity == ergokey_core::layout::Severity::Error)
         {
-            return Err(bad(issue.message.clone()));
+            return Err(bad(shown(&issue.message)));
         }
         let mut letters = HashMap::new();
         letters.insert("base".to_string(), LetterMap::new(&layout.base));
