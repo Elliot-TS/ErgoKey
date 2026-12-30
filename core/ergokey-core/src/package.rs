@@ -272,6 +272,7 @@ fn label_json(l: &Label) -> Value {
             Action::PageUp => json!({ "action": "pageUp" }),
             Action::PageDown => json!({ "action": "pageDown" }),
             Action::Menu => json!({ "action": "menu" }),
+            Action::DeleteWord => json!({ "action": "deleteWord" }),
             Action::Layer(n) => json!({ "action": "layer", "layer": n }),
         },
     }

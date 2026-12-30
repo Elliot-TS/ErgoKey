@@ -117,7 +117,7 @@ Skippable; reachable from settings. For QWERTY: tap and swipe. For dart layouts:
 ### Swipe typing
 - Decoder: **Direction match** for every layout, regular or dart (see [architecture §6](architecture.md#6-decoder)). Lexicon: 40k English words.
 - The best word plus a space is typed. Nothing is drawn above the keyboard ([decision 0010](decisions/0010-nothing-above-the-keyboard-fans-instead.md)): the swipe is typed at once. If it is the wrong word, hold a space key: a fan of up to four words opens away from the thumb (move toward another, or out and sideways for its capitalised or upper-case form), with Fit and Settings.
-- Backspace right after a swiped word deletes the word. Holding backspace for 350 ms offers up to four alternatives.
+- Backspace right after a swiped word deletes the word. Holding backspace deletes the last word, swiped or typed (a key's long press can be changed, see the mapping editor).
 - Swiping is off in password and number fields.
 
 ### Field awareness
