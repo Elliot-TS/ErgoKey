@@ -20,7 +20,7 @@ class ErgoKeyService : InputMethodService() {
             shiftState = v
             view?.shifted = v
         }
-    private var layoutFile = Prefs.LAYOUTS[0]
+    private var layoutFile = LayoutStore.BUNDLED[0]
     private var manualShift = false
     private var lastCursor = -1 // where the cursor sat after the last swiped word, once the editor reports it
 
@@ -41,7 +41,7 @@ class ErgoKeyService : InputMethodService() {
     }
 
     private fun loadEngine(name: String): Engine? = try {
-        Engine(assets.open(name).bufferedReader().use { it.readText() }, words)
+        Engine(LayoutStore.read(this, name) ?: error("unknown or oversize layout"), words)
     } catch (e: Exception) {
         Log.e(TAG, "cannot load layout $name", e)
         null
@@ -50,13 +50,13 @@ class ErgoKeyService : InputMethodService() {
     override fun onCreateInputView(): View {
         layoutFile = Prefs.layoutFile(this)
         val engine = loadEngine(layoutFile)
-            ?: loadEngine(Prefs.LAYOUTS[0].also { layoutFile = it; Prefs.setLayoutFile(this, it) })
+            ?: loadEngine(LayoutStore.BUNDLED[0].also { layoutFile = it; Prefs.setLayoutFile(this, it) })
             ?: error("bundled layout QWERTY.json is unusable")
         return KeyboardView(this, engine, Prefs.screenWidthMm(this), ::onOutput, ::onWord, ::pickCandidate, ::toggleLayout).also {
             it.secure = field.secure // the view is rebuilt on rotation, folding, theme change
             it.strokesEnabled = field.wordFeatures
             it.shifted = shift
-            it.toggleLabel = if (layoutFile == Prefs.LAYOUTS[0]) "12" else "Q"
+            it.toggleLabel = nextLabel()
             view = it
             applySettings()
         }
@@ -73,9 +73,17 @@ class ErgoKeyService : InputMethodService() {
     }
 
     /** Switch between the bundled layouts and remember the choice. */
+    private fun nextLayout(): String {
+        val all = LayoutStore.all(this)
+        val current = Prefs.layoutFile(this) // the settings screen may have changed or deleted layouts
+        return all[(all.indexOf(current) + 1) % all.size]
+    }
+
+    /** What the layout button shows: the layout it would switch to. */
+    private fun nextLabel() = LayoutStore.shortLabel(this, nextLayout())
+
     private fun toggleLayout() {
-        val next = Prefs.LAYOUTS[(Prefs.LAYOUTS.indexOf(layoutFile) + 1) % Prefs.LAYOUTS.size]
-        Prefs.setLayoutFile(this, next)
+        Prefs.setLayoutFile(this, nextLayout())
         clearSwipe()
         setInputView(onCreateInputView())
     }
