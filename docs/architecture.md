@@ -1,6 +1,6 @@
 # Architecture
 
-Status: draft. Decisions are recorded as short ADRs in [`decisions/`](decisions/).
+Decisions behind this design are logged in [`decisions/`](decisions/).
 
 ## 1. Shape of the system
 

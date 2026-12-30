@@ -1,7 +1,5 @@
 # 0002. One decoder for all layouts: Direction match
 
-**Status:** Proposed.
-
 ## Context
 Research built four decoders. On real swipes of a 12-key dart layout: Direction match 83% top-1 / 94% top-5, FUTO+flicks 79/92, shape match 72/86, FUTO on virtual points 59/78. On tap-only words Direction match scored 100% top-1 (35 words, one person). No real data exists for regular layouts.
 

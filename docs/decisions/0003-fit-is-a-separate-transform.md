@@ -1,7 +1,5 @@
 # 0003. Fit is a separate transform, decoded in layout frame
 
-**Status:** Proposed.
-
 ## Context
 Users need scale, position and rotation to suit their thumb. Layout files are in millimetres, anchored bottom-right, and deliberately unscaled. Rotation changes dart angles.
 

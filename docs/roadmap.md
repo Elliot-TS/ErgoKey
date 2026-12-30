@@ -34,7 +34,6 @@ Order follows the **tracer bullet** idea: get a thin, real slice through every l
 - M3-2 Shared renderer used by keyboard and fit screen
 - M3-3 Fit screen: drag, pinch, rotate; pivot toggle (corner/centre); clamping; reset
 - M3-4 Per-hand fit storage
-- M3-5 "Fit to my thumb" calibration (optional; decide after M3-3)
 
 ## M4. Swipe typing
 *Done when: word swipes on QWERTY and 12-key reach the recorded accuracy targets on the phone.*
@@ -61,7 +60,7 @@ Order follows the **tracer bullet** idea: get a thin, real slice through every l
 - M7-3 Decide next scope (see below)
 
 ## Later (not scheduled)
-Layout editor and mapping editor; on-device personalisation (Direction+); context language model; FUTO-style neural decoder as an alternative; more languages; iOS keyboard; opt-in data collection ("Simon says" game); landscape and tablets.
+Guided "fit to my thumb" calibration; layout layers (symbols and digits page for QWERTY); layout editor and mapping editor; on-device personalisation (Direction+); context language model; FUTO-style neural decoder as an alternative; more languages; iOS keyboard; opt-in data collection ("Simon says" game); landscape and tablets.
 
 ## Standing rules
 - A task is done when it builds, tests pass, docs are updated if behaviour or a format changed, and it has been tried on the phone if it touches input or UI.

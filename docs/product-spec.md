@@ -1,7 +1,5 @@
 # Product spec: ErgoKey v1
 
-Status: draft for owner review. Behaviour here is what we intend to build; open items are listed at the end.
-
 ## 1. Goal
 
 A system keyboard for fast, comfortable one-thumb typing on a curved key grid, with dart keys and swipe typing. A beginner installs it, types on QWERTY and is comfortable in minutes. A power user imports layouts designed in the layout-designer artifact.
@@ -83,7 +81,6 @@ Full-screen view that draws the keyboard in the app (not the real IME) so it can
 - Live preview of key size in real millimetres; sanity limits prevent keys leaving the screen or shrinking below a usable size.
 - **Reset** and **Done**.
 - Stored **per hand** (right and left have separate fits), because mirroring a right-hand fit does not suit the other thumb. Later, possibly per orientation.
-- First-run default: "Fit to my thumb" asks the user to tap a few targets and proposes a scale and position, which they can refine.
 
 The layout file is never modified; fit lives in settings. Maths: [architecture §4](architecture.md#4-fit-transform).
 
@@ -138,10 +135,10 @@ All data stays on the device. Export/import of settings is a v1 nice-to-have.
 - **Privacy:** no network permission; no logging of typed text; recordings only by explicit opt-in.
 - **Accessibility:** key size scalable; contrast in both themes; haptics optional.
 
-## 11. Open questions
+## 11. Decisions for v1
 
-1. Exact sensitivity slider end points. Needs on-device tuning.
-2. Whether the fit "tap a few targets" calibration is worth v1 or a manual-only fit ships first.
-3. Number/symbol layers: the layout format has no layer concept in v1. Do bundled layouts carry a symbols page, or do imported layouts rely on dart punctuation only?
-4. QWERTY adjustments (the owner mentioned the bundled QWERTY may change from `layouts/QWERTY.json`).
-5. Landscape and tablets: unsupported in v1? (proposal: portrait phones only, keyboard hidden or default-sized otherwise).
+- **Bundled QWERTY** is `layouts/QWERTY.json` exactly. It has letters, space, enter, backspace and shift, and one dart key (comma) carrying `- ? ! " . '`. It has no digits or symbols, and the layout format has no layers, so number fields use the platform's numeric entry until layout layers exist (tracked in the [roadmap](roadmap.md)).
+- **Bundled 12-key** is `layouts/12-key.json`. Digits, symbols and cursor movement live on its darts.
+- **Fit** is manual in v1 (drag, pinch, rotate). Guided "tap a few targets" calibration is later.
+- **Sensitivity** end points are tuned on a device during M4 and then fixed.
+- **Orientation:** portrait phones only. In landscape the keyboard falls back to its default size and position without fit.

@@ -1,7 +1,5 @@
 # 0005. No network access and no text logging
 
-**Status:** Proposed.
-
 ## Context
 A keyboard sees everything typed, including passwords. Android warns users of this when enabling any keyboard. Trust is part of the product.
 

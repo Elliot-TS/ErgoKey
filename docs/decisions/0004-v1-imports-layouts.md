@@ -1,7 +1,5 @@
 # 0004. v1 imports layouts; no in-app editor
 
-**Status:** Accepted (owner).
-
 ## Context
 Shape editing needs a port of the arc solver and optimizer; mapping editing is smaller but still substantial. The designer artifact already does both.
 
