@@ -406,6 +406,7 @@ fn every_action_id_round_trips_through_ids_and_files() {
         "capsLock",
         "nextKeyboard",
         "hideKeyboard",
+        "voiceInput",
         "layer:base",
     ];
     let mut pkg = Package::parse(V2).unwrap();

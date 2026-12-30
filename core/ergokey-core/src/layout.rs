@@ -142,6 +142,8 @@ pub enum Action {
     NextKeyboard,
     /// Hide the keyboard.
     HideKeyboard,
+    /// Hand over to the system's voice input method. ErgoKey never handles audio itself.
+    VoiceInput,
     /// Switch to the named layer; `"base"` is the top-level keys.
     Layer(String),
 }
@@ -211,6 +213,7 @@ impl Action {
             Action::CapsLock => "capsLock".into(),
             Action::NextKeyboard => "nextKeyboard".into(),
             Action::HideKeyboard => "hideKeyboard".into(),
+            Action::VoiceInput => "voiceInput".into(),
             Action::Layer(n) => format!("layer:{n}"),
         }
     }
@@ -238,6 +241,7 @@ impl Action {
             "capsLock" => Action::CapsLock,
             "nextKeyboard" => Action::NextKeyboard,
             "hideKeyboard" => Action::HideKeyboard,
+            "voiceInput" => Action::VoiceInput,
             other => Action::Layer(other.strip_prefix("layer:")?.to_string()),
         })
     }
@@ -400,6 +404,7 @@ pub(crate) fn convert_label(raw: Option<RawLabel>) -> Result<Label, LayoutError>
             "capsLock" => Action::CapsLock,
             "nextKeyboard" => Action::NextKeyboard,
             "hideKeyboard" => Action::HideKeyboard,
+            "voiceInput" => Action::VoiceInput,
             "layer" => {
                 let name = layer.ok_or_else(|| {
                     LayoutError::Invalid("layer action without a \"layer\" name".into())

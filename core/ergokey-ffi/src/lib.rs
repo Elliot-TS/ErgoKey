@@ -43,7 +43,7 @@ pub enum Output {
     Menu,
     /// Delete the word before the cursor.
     DeleteWord,
-    /// An editor or keyboard command: selectAll, cut, copy, paste, undo, redo, capsLock, nextKeyboard, hideKeyboard.
+    /// An editor or keyboard command: selectAll, cut, copy, paste, undo, redo, capsLock, nextKeyboard, hideKeyboard, voiceInput.
     Command {
         name: String,
     },
@@ -1542,6 +1542,7 @@ impl MappingEditor {
             ("capsLock", "Caps lock"),
             ("nextKeyboard", "Next keyboard"),
             ("hideKeyboard", "Hide keyboard"),
+            ("voiceInput", "Voice input"),
             ("left", "Cursor left"),
             ("right", "Cursor right"),
             ("up", "Cursor up"),

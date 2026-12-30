@@ -282,6 +282,7 @@ fn label_json(l: &Label) -> Value {
             Action::CapsLock => json!({ "action": "capsLock" }),
             Action::NextKeyboard => json!({ "action": "nextKeyboard" }),
             Action::HideKeyboard => json!({ "action": "hideKeyboard" }),
+            Action::VoiceInput => json!({ "action": "voiceInput" }),
             Action::Layer(n) => json!({ "action": "layer", "layer": n }),
         },
     }
