@@ -57,6 +57,8 @@ pub struct Key {
 /// One page of keys: the base page or a named layer.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Page {
+    /// Short label for a key that switches to this layer; `None` for the base page.
+    pub name: Option<String>,
     pub key_diameter: f64,
     pub swipe_threshold: f64,
     pub keys: Vec<Key>,
@@ -80,7 +82,7 @@ pub struct Layout {
 pub enum LayoutError {
     Json(String),
     WrongFormat(String),
-    UnsupportedVersion(u32),
+    UnsupportedVersion(i64),
     Invalid(String),
 }
 
@@ -102,7 +104,7 @@ impl std::error::Error for LayoutError {}
 #[derive(Deserialize)]
 struct RawLayout {
     format: String,
-    version: u32,
+    version: i64,
     name: Option<String>,
     screen: RawScreen,
     #[serde(rename = "keyDiameter")]
@@ -122,6 +124,7 @@ struct RawScreen {
 
 #[derive(Deserialize)]
 struct RawLayer {
+    name: Option<String>,
     #[serde(rename = "keyDiameter")]
     key_diameter: f64,
     #[serde(rename = "swipeThreshold")]
@@ -205,7 +208,12 @@ fn convert_keys(raw: Vec<RawKey>) -> Result<Vec<Key>, LayoutError> {
         .collect()
 }
 
-fn make_page(diameter: f64, threshold: f64, keys: Vec<RawKey>) -> Result<Page, LayoutError> {
+fn make_page(
+    name: Option<String>,
+    diameter: f64,
+    threshold: f64,
+    keys: Vec<RawKey>,
+) -> Result<Page, LayoutError> {
     if diameter.is_nan() || diameter <= 0.0 {
         return Err(LayoutError::Invalid("keyDiameter must be positive".into()));
     }
@@ -215,6 +223,7 @@ fn make_page(diameter: f64, threshold: f64, keys: Vec<RawKey>) -> Result<Page, L
         ));
     }
     Ok(Page {
+        name,
         key_diameter: diameter,
         swipe_threshold: threshold,
         keys: convert_keys(keys)?,
@@ -236,7 +245,7 @@ impl Layout {
         if raw.screen.width <= 0.0 || raw.screen.height <= 0.0 {
             return Err(LayoutError::Invalid("screen size must be positive".into()));
         }
-        let base = make_page(raw.key_diameter, raw.swipe_threshold, raw.keys)?;
+        let base = make_page(None, raw.key_diameter, raw.swipe_threshold, raw.keys)?;
         let mut layers = BTreeMap::new();
         for (name, l) in raw.layers {
             if name == "base" {
@@ -244,7 +253,8 @@ impl Layout {
                     "a layer may not be named \"base\"".into(),
                 ));
             }
-            layers.insert(name, make_page(l.key_diameter, l.swipe_threshold, l.keys)?);
+            let page = make_page(l.name, l.key_diameter, l.swipe_threshold, l.keys)?;
+            layers.insert(name, page);
         }
         Ok(Layout {
             name: raw.name,
@@ -291,6 +301,14 @@ impl ValidationReport {
     }
 }
 
+fn describe(name: &str) -> String {
+    if name == "base" {
+        "the base layer".into()
+    } else {
+        format!("layer \"{name}\"")
+    }
+}
+
 fn angle_gap(a: f64, b: f64) -> f64 {
     let d = (a - b).rem_euclid(360.0);
     d.min(360.0 - d)
@@ -308,7 +326,7 @@ impl Layout {
         pages.extend(self.layers.iter().map(|(n, p)| (n.clone(), p)));
         for (name, page) in &pages {
             if page.keys.is_empty() {
-                r.add(Severity::Error, format!("layer \"{name}\" has no keys"));
+                r.add(Severity::Error, format!("{} has no keys", describe(name)));
             }
             for (i, a) in page.keys.iter().enumerate() {
                 for (j, b) in page.keys.iter().enumerate().skip(i + 1) {
@@ -316,7 +334,7 @@ impl Layout {
                     if d < page.key_diameter * OVERLAP_FACTOR {
                         r.add(
                             Severity::Error,
-                            format!("layer \"{name}\": keys {i} and {j} overlap"),
+                            format!("{}: keys {i} and {j} overlap", describe(name)),
                         );
                     }
                 }
@@ -326,7 +344,8 @@ impl Layout {
                             r.add(
                                 Severity::Warning,
                                 format!(
-                                    "layer \"{name}\": key {i} has darts only {:.0} degrees apart",
+                                    "{}: key {i} has darts only {:.0} degrees apart",
+                                    describe(name),
                                     angle_gap(s.angle, t.angle)
                                 ),
                             );
@@ -383,10 +402,14 @@ impl Page {
     /// Keys without swipes, and movement shorter than the threshold, give the tap.
     /// Otherwise the swipe whose angle is nearest the direction of movement wins,
     /// even if its label is empty.
-    pub fn resolve(&self, key: usize, dx: f64, dy: f64) -> &Label {
-        let k = &self.keys[key];
-        if k.swipes.is_empty() || dx.hypot(dy) < self.swipe_threshold {
-            return &k.tap;
+    ///
+    /// Returns `None` if `key` is out of range.
+    pub fn resolve(&self, key: usize, dx: f64, dy: f64) -> Option<&Label> {
+        let k = self.keys.get(key)?;
+        let moved = dx.hypot(dy);
+        // Written so that NaN, zero movement and a zero threshold all give the tap.
+        if k.swipes.is_empty() || !(moved >= self.swipe_threshold && moved > 0.0) {
+            return Some(&k.tap);
         }
         let dir = dy.atan2(dx).to_degrees();
         let best = k
@@ -394,6 +417,6 @@ impl Page {
             .iter()
             .min_by(|a, b| angle_gap(a.angle, dir).total_cmp(&angle_gap(b.angle, dir)))
             .expect("swipes is not empty");
-        &best.label
+        Some(&best.label)
     }
 }

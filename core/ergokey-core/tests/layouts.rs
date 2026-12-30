@@ -57,9 +57,9 @@ fn dart_resolves_by_nearest_angle_and_empty_slot_types_nothing() {
         8.0 * 24.9f64.to_radians().cos(),
         8.0 * 24.9f64.to_radians().sin(),
     );
-    assert_eq!(l.base.resolve(a, dx, dy), &Label::Text("m".into()));
+    assert_eq!(l.base.resolve(a, dx, dy), Some(&Label::Text("m".into())));
     // A short move is still a tap.
-    assert_eq!(l.base.resolve(a, 1.0, 0.5), &Label::Text("a".into()));
+    assert_eq!(l.base.resolve(a, 1.0, 0.5), Some(&Label::Text("a".into())));
     // s's flick at 253.9 degrees is empty.
     let s = l
         .base
@@ -71,7 +71,7 @@ fn dart_resolves_by_nearest_angle_and_empty_slot_types_nothing() {
         8.0 * 253.9f64.to_radians().cos(),
         8.0 * 253.9f64.to_radians().sin(),
     );
-    assert_eq!(l.base.resolve(s, dx, dy), &Label::None);
+    assert_eq!(l.base.resolve(s, dx, dy), Some(&Label::None));
 }
 
 #[test]
@@ -85,11 +85,11 @@ fn shift_flicks_up_into_numeric_layer() {
         .unwrap();
     assert_eq!(
         l.base.resolve(shift, 0.0, 6.0),
-        &Label::Action(Action::Layer("numeric".into()))
+        Some(&Label::Action(Action::Layer("numeric".into())))
     );
     assert_eq!(
         l.base.resolve(shift, 0.0, 0.0),
-        &Label::Action(Action::Shift)
+        Some(&Label::Action(Action::Shift))
     );
 }
 
@@ -124,4 +124,25 @@ fn validation_flags_overlap_and_dead_end_layers() {
     assert!(r.has_errors());
     assert!(r.issues.iter().any(|i| i.message.contains("overlap")));
     assert!(r.issues.iter().any(|i| i.message.contains("no way back")));
+}
+
+#[test]
+fn resolve_is_safe_on_odd_input() {
+    let l = load("12-key.json");
+    assert_eq!(l.base.resolve(999, 5.0, 5.0), None);
+    let tap = &l.base.keys[0].tap;
+    assert_eq!(l.base.resolve(0, f64::NAN, 5.0), Some(tap));
+    assert_eq!(l.base.resolve(0, 0.0, 0.0), Some(tap));
+}
+
+#[test]
+fn layer_names_are_kept_and_odd_versions_report_cleanly() {
+    let l = load("QWERTY.json");
+    assert_eq!(l.layers["numeric"].name.as_deref(), Some("123"));
+    assert!(matches!(
+        Layout::parse(
+            r#"{"format":"thumb-keyboard","version":-1,"screen":{"width":1,"height":1},"keyDiameter":8,"swipeThreshold":3,"keys":[]}"#
+        ),
+        Err(LayoutError::UnsupportedVersion(-1))
+    ));
 }
