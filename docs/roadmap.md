@@ -24,15 +24,15 @@ Order follows the **tracer bullet** idea: get a thin, real slice through every l
 ## M2. Settings shell and layouts
 *Done when: the app opens on the settings screen and switches between QWERTY and 12-key.*
 - M2-1 Settings model, defaults, persistence (core + Android)
-- M2-2 Settings screen: preview box, layout card, appearance
+- M2-2 Settings screen: preview box, layout card, appearance *(first version done: layout, hand, haptics, trail, swipe timing, calibration, try-out box; the card design comes later)*
 - M2-3 Layout list: presets, select, rename, duplicate, delete, export
 - M2-4 Layout import *(parser limits and hostile-file tests done; import screen pending)*: hard limits (file size, key and layer counts, coordinates, at most 8 characters per key, newline only as a whole output), bounded validation, hostile-file tests, report that lists every text a layout enters. Unsafe files are refused, not just flagged
-- M2-5 Hand mirror (left/right)
-- M2-6 Haptics and dart hints toggles
+- M2-5 Hand mirror (left/right) *(done: the view mirrors; the core never knows)*
+- M2-6 Haptics and swipe-trail toggles *(done; dart hints come with M5-1)*
 - M2-7 Field awareness: password and no-learning fields *(done)*
 - M2-8 Security CI: manifest permission allowlist, pinned actions, `--locked`, `cargo audit` *(done; merged-APK check later)*
 - M2-9 Release build hygiene: `-PrustRelease`, path remapping, no cloud backup or device transfer *(done)*
-- M2-10 Switch layout (QWERTY / 12-key) from the settings screen and from the keyboard *(keyboard button done; settings screen pending)*
+- M2-10 Switch layout (QWERTY / 12-key) from the settings screen and from the keyboard *(done)*
 
 ## M4. Swipe typing
 *Done when: word swipes on QWERTY and 12-key reach the recorded accuracy targets on the phone.*
@@ -46,7 +46,7 @@ Order follows the **tracer bullet** idea: get a thin, real slice through every l
 - M4-6 Record a real QWERTY session and evaluate (decision gate: lock constants)
 
 ## M5. Dart keys polish
-- M5-1 Dart preview bubble and trail drawing
+- M5-1 Dart preview bubble and trail drawing *(word-swipe trail done)*
 - M5-2 Accent and action labels (shift, cursor moves)
 - M5-3 Field polish (number and URL fields; password handling moved to M2-7)
 - M5-4 Layers: switch layer on a `layer` action; numeric layer in `QWERTY.json`
