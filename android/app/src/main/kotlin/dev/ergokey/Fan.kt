@@ -1,7 +1,7 @@
 package dev.ergokey
 
 /**
- * The fan: a partial pie that opens at a key or at the end of a swipe, on the side away from the thumb,
+ * The fan: a partial pie that opens on a held key, on the side away from the thumb,
  * so nothing above the keyboard is needed. Move the finger toward an item and lift to choose it. A second
  * ring opens beyond an item that has children: out and then sideways picks a child, out alone picks the item.
  *
@@ -10,10 +10,7 @@ package dev.ergokey
  */
 class FanItem(
     val label: String,
-    /** What is chosen when it differs from the label (a long word is shown shortened). */
-    val value: String = label,
     val children: List<FanItem> = emptyList(),
-    val marked: Boolean = false,
     val action: () -> Unit = {},
 )
 
@@ -81,10 +78,10 @@ class Fan(
     /** Outer edge of the first ring (the spokes) and of the second ring (Aa / AA). */
     val split = 25f * mm
     val outer = 34f * mm
-    val ring1Inner = inner + gap
+    val ring1Inner = inner + 3 * gap // clear of the hub, so the inner edges stay true arcs even with seven items
     val ring2Inner = split + gap
 
-    val span = FanGeometry.spanFor(items.size, 34.0, 150.0)
+    val span = FanGeometry.spanFor(items.size, 34.0, 160.0)
     val wedge = span / maxOf(items.size, 2)
     val centres = FanGeometry.spread(items.size, base, span)
 

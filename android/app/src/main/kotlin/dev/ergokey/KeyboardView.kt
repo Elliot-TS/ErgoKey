@@ -3,7 +3,6 @@ package dev.ergokey
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.CornerPathEffect
 import android.graphics.Typeface
 import android.graphics.Paint
 import android.graphics.Path
@@ -28,8 +27,8 @@ import uniffi.ergokey_ffi.Output
 interface MenuHost {
     fun openSettings()
     fun openFit()
-    /** Replace the word just swiped by alternative [i]. */
-    fun chooseWord(i: Int)
+    /** Replace the word just swiped by alternative [i]: [variant] 0 as typed, 1 capitalised, 2 upper case. */
+    fun chooseWord(i: Int, variant: Int)
 }
 
 /**
@@ -311,7 +310,6 @@ class KeyboardView(
                     val idx = e.findPointerIndex(holdPointer)
                     if (idx < 0 || moved(e.getX(idx), e.getY(idx), holdX, holdY) > 2.0f * pxPerMm) cancelHold()
                 }
-                schedulePause(e)
                 if ((showTrail || showPreview) && !secure && presses.size() > 0) invalidate()
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
@@ -320,7 +318,6 @@ class KeyboardView(
                 if (id == holdPointer) cancelHold()
                 val p = presses.get(id)
                 presses.remove(id)
-                if (presses.size() == 0) cancelPause()
                 if (p != null) {
                     add(p, toMmX(e.getX(i), e.getY(i)), toMmY(e.getX(i), e.getY(i)), e.eventTime)
                     finish(p)
@@ -329,7 +326,6 @@ class KeyboardView(
             }
             MotionEvent.ACTION_CANCEL -> {
                 cancelHold()
-                cancelPause()
                 presses.clear()
                 invalidate()
             }
@@ -337,33 +333,18 @@ class KeyboardView(
         return true
     }
 
-    // ---- The fan: suggestions after a pause at the end of a swipe, and a menu on a held space. ----
+    // ---- The fan: a menu on a held space (the swipe's other words, fit, settings). ----
 
-    /** Pause or hold this long, in milliseconds, before a fan opens. */
+    /** Hold a space key this long, in milliseconds, before the fan opens. */
     var holdMs = 380
-    /** Open the suggestion fan when a swipe pauses (off: suggestions only from the held-space menu). */
-    var fanSuggestions = true
 
     private var fan: Fan? = null
     private var fanPointer = -1
-    private var fanWords: List<String> = emptyList()
-    private var fanIsWords = false
 
     private var holdPointer = -1
     private var holdX = 0f
     private var holdY = 0f
-    private var pauseX = 0f
-    private var pauseY = 0f
-    private var pausePointer = -1
     private val holdRunnable = Runnable { openMenu() }
-    private val pauseRunnable = Runnable { openWordFan() }
-
-    /** Length of the path so far, in layout millimetres. */
-    private fun pathMm(p: Press): Double {
-        var d = 0.0
-        for (i in 1 until p.xs.size) d += Math.hypot(p.xs[i] - p.xs[i - 1], p.ys[i] - p.ys[i - 1])
-        return d
-    }
 
     private fun moved(x: Float, y: Float, x0: Float, y0: Float) = Math.hypot((x - x0).toDouble(), (y - y0).toDouble()).toFloat()
 
@@ -382,23 +363,6 @@ class KeyboardView(
     private fun cancelHold() {
         holdPointer = -1
         removeCallbacks(holdRunnable)
-    }
-
-    private fun cancelPause() {
-        pausePointer = -1
-        removeCallbacks(pauseRunnable)
-    }
-
-    /** Restart the pause timer when the finger has really moved (not just jittered) during a word swipe. */
-    private fun schedulePause(e: MotionEvent) {
-        if (!fanSuggestions || !strokesEnabled || secure || presses.size() != 1) { cancelPause(); return }
-        val id = presses.keyAt(0)
-        val idx = e.findPointerIndex(id)
-        if (idx < 0 || presses.valueAt(0).xs.size < 8) return
-        if (pausePointer == id && moved(e.getX(idx), e.getY(idx), pauseX, pauseY) < 1.2f * pxPerMm) return
-        pausePointer = id; pauseX = e.getX(idx); pauseY = e.getY(idx)
-        removeCallbacks(pauseRunnable)
-        postDelayed(pauseRunnable, holdMs.toLong())
     }
 
     private fun shorten(s: String, n: Int) = if (s.codePointCount(0, s.length) <= n) s else s.substring(0, s.offsetByCodePoints(0, n - 1)) + "\u2026"
@@ -439,55 +403,49 @@ class KeyboardView(
         return Fan(items, cx + dx, cy + dy, pxPerMm, away)
     }
 
-    /** The fan of alternatives for a swipe that has paused: lift in place for the best, or move toward another. */
-    private fun openWordFan() {
-        if (fan != null || presses.size() != 1 || secure || !strokesEnabled || !fanSuggestions) return
-        val id = presses.keyAt(0)
-        val p = presses.valueAt(0)
-        if (p.xs.size < 8 || pathMm(p) < 12.0) return // a real swipe, not a hesitation on one key
-        val options = GestureOptions(strokes = true, strokeMs = strokeMs, maxWords = 5u, fitScale = eff.scale)
-        val g = engine.gesture(layer, p.xs, p.ys, p.ts, options) as? Gesture.Word ?: return
-        val words = g.candidates.take(5)
-        if (words.size < 2) return
-        val n = p.xs.size - 1
-        val items = FanGeometry.middleOut(words).map { w ->
-            FanItem(
-                shorten(w, 12), value = w,
-                children = listOf(
-                    FanItem("Aa", value = w.replaceFirstChar { it.titlecase(java.util.Locale.ROOT) }),
-                    FanItem("AA", value = w.uppercase(java.util.Locale.ROOT)),
-                ),
-            )
-        }
-        fan = buildFan(items, toPxX(p.xs[n], p.ys[n]), toPxY(p.xs[n], p.ys[n]))
-        fanWords = words; fanIsWords = true; fanPointer = id
-        presses.clear(); cancelHold(); pausePointer = -1 // any other finger is dropped: it must not stay stuck under the fan
-        if (haptics) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-        invalidate()
-    }
-
-    /** The menu on a held space: alternatives for the last word (not in password fields), keyboards, fit, settings. */
+    /**
+     * The menu on a held space. After a word swipe it offers that swipe's other words, each with its capitalised and
+     * upper-case forms as a second ring (never in password or no-learning fields), then Fit and Settings. Switching
+     * keyboard is done in the app. The swipe itself is typed straight away, so a wrong word is fixed afterwards.
+     */
     private fun openMenu() {
         val id = holdPointer
         val p = presses.get(id) ?: return
         holdPointer = -1
         val items = ArrayList<FanItem>()
         if (!secure && strokesEnabled) {
-            candidates.take(3).forEachIndexed { i, w -> items.add(FanItem(shorten(w, 12), value = w, action = { host.chooseWord(i) })) }
+            val words = candidates.take(4)
+            // The first is the word already typed; the best sits in the middle of the fan, the others either side.
+            val order = FanGeometry.middleOut(words.indices.toList())
+            items.add(FanItem("Fit", action = { host.openFit() }))
+            for (i in order) {
+                items.add(
+                    FanItem(
+                        shorten(words[i], 12),
+                        action = { host.chooseWord(i, 0) },
+                        children = listOf(
+                            FanItem("Aa", action = { host.chooseWord(i, 1) }),
+                            FanItem("AA", action = { host.chooseWord(i, 2) }),
+                        ),
+                    ),
+                )
+            }
+            items.add(FanItem("Settings", action = { host.openSettings() }))
+        } else {
+            items.add(FanItem("Fit", action = { host.openFit() }))
+            items.add(FanItem("Settings", action = { host.openSettings() }))
         }
-        items.add(FanItem("Fit", action = { host.openFit() }))
-        items.add(FanItem("Settings", action = { host.openSettings() }))
         // Centred on where the finger is, so a thumb resting at the edge of a big key does not start on an item.
         fan = buildFan(items, holdX, holdY)
-        fanWords = emptyList(); fanIsWords = false; fanPointer = id
-        presses.clear(); cancelPause()
+        fanPointer = id
+        presses.clear()
         if (haptics) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         invalidate()
     }
 
     /** Drop every touch, timer and fan, e.g. when the field, layer or hand changes under the finger. */
     private fun abortInteraction() {
-        cancelHold(); cancelPause(); presses.clear(); closeFan()
+        cancelHold(); presses.clear(); closeFan()
     }
 
     override fun onDetachedFromWindow() {
@@ -501,7 +459,7 @@ class KeyboardView(
     }
 
     private fun closeFan() {
-        fan = null; fanPointer = -1; fanWords = emptyList()
+        fan = null; fanPointer = -1
         invalidate()
     }
 
@@ -526,14 +484,8 @@ class KeyboardView(
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> if (e.getPointerId(e.actionIndex) == fanPointer) {
                 if (armed(e.getX(e.actionIndex), e.getY(e.actionIndex))) f.update(e.getX(e.actionIndex), e.getY(e.actionIndex))
                 val chosen = f.chosen()
-                val words = fanWords
-                val isWords = fanIsWords
                 closeFan()
-                if (isWords) {
-                    emitWord(if (chosen == null) words else listOf(chosen.value) + words.filter { it != chosen.value })
-                } else {
-                    chosen?.action?.invoke()
-                }
+                chosen?.action?.invoke()
             }
             MotionEvent.ACTION_CANCEL -> closeFan()
         }
@@ -549,24 +501,21 @@ class KeyboardView(
     private val fanTextBold = Typeface.create(Typeface.create("sans-serif-medium", Typeface.NORMAL), 700, false)
     private val fanTextNormal = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     private var fc = FanColours(Themes.midnight)
-    private var cornerEffect: CornerPathEffect? = null
-    private var cornerFor = 0f
     private val segment = Path()
     private val segBox = RectF()
 
     /**
      * One ring segment between radii [r0] and [r1] around [angle], [width] degrees wide. The gap to the neighbours
-     * is a constant [gap] pixels at every radius (the edges are parallel lines, not equal angles), and the
-     * corners are softened by the paint's path effect.
+     * is a constant [gap] pixels at every radius (the edges are parallel lines, not equal angles).
      */
-    private fun segmentPath(f: Fan, r0: Float, r1: Float, angle: Double, width: Double) {
-        val d = f.gap / 2f
+    private fun segmentPath(f: Fan, r0: Float, r1: Float, angle: Double, width: Double, gap: Float) {
+        val d = gap / 2f
         // Angular inset of the edge line at radius r: asin(d / r).
         fun inset(r: Float) = Math.toDegrees(Math.asin((d / r).toDouble().coerceIn(0.0, 1.0)))
         val s1 = angle - width / 2 + inset(r1); val e1 = angle + width / 2 - inset(r1)
         val s0 = angle - width / 2 + inset(r0); val e0 = angle + width / 2 - inset(r0)
-        if (e1 <= s1 || e0 <= s0) { segment.reset(); return }
         segment.reset()
+        if (e1 <= s1 || e0 <= s0 || r1 <= r0) return
         fun x(r: Float, a: Double) = f.cx + (r * Math.cos(Math.toRadians(a))).toFloat()
         fun y(r: Float, a: Double) = f.cy - (r * Math.sin(Math.toRadians(a))).toFloat()
         segment.moveTo(x(r1, e1), y(r1, e1))
@@ -578,12 +527,21 @@ class KeyboardView(
         segment.close()
     }
 
+    /**
+     * A ring segment with a constant gap to its neighbours and rounded corners. The corners are rounded by shrinking
+     * the shape by the corner radius and then stroking it with a round join of twice that width, which keeps the
+     * inner and outer edges true arcs (a corner-rounding path effect would flatten the short inner arc into a V).
+     */
     private fun drawSegment(canvas: Canvas, f: Fan, r0: Float, r1: Float, angle: Double, width: Double, hot: Boolean) {
-        segmentPath(f, r0, r1, angle, width)
-        // The bubble colour is the theme's high-contrast one (dark on light themes, light on dark), so segments stand out without a border.
+        val rc = 1.0f * pxPerMm
+        segmentPath(f, r0 + rc, r1 - rc, angle, width, f.gap + 2 * rc)
         fanFill.color = if (hot) fc.hot else fc.fill
         fanFill.alpha = if (hot) 255 else 242
+        fanFill.style = Paint.Style.FILL_AND_STROKE
+        fanFill.strokeWidth = 2 * rc
+        fanFill.strokeJoin = Paint.Join.ROUND
         canvas.drawPath(segment, fanFill)
+        fanFill.style = Paint.Style.FILL
         fanFill.alpha = 255
     }
 
@@ -591,8 +549,6 @@ class KeyboardView(
         val f = fan ?: return
         // Dim the keys so the fan reads as one object.
         canvas.drawColor(fc.scrim)
-        if (cornerEffect == null || cornerFor != pxPerMm) { cornerEffect = CornerPathEffect(1.1f * pxPerMm); cornerFor = pxPerMm }
-        fanFill.pathEffect = cornerEffect
         fanFill.setShadowLayer(1.8f * pxPerMm, 0f, 0.6f * pxPerMm, 0x55000000)
         for (i in f.items.indices) {
             drawSegment(canvas, f, f.ring1Inner, f.split, f.centres[i], f.wedge, i == f.parent && f.child < 0)
@@ -610,7 +566,6 @@ class KeyboardView(
         fanFill.color = fc.hot; fanFill.alpha = 255
         canvas.drawCircle(f.cx, f.cy, 1.3f * pxPerMm, fanFill)
         fanFill.clearShadowLayer()
-        fanFill.pathEffect = null
         val len1 = f.split - f.ring1Inner
         for (i in f.items.indices) {
             fanLabel(canvas, f.items[i].label, f.itemX(i), f.itemY(i), f.centres[i], len1, i == f.parent && f.child < 0)

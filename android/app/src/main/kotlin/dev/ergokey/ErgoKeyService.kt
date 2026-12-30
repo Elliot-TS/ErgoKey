@@ -24,7 +24,7 @@ class ErgoKeyService : InputMethodService() {
     private var manualShift = false
     private var lastCursor = -1 // where the cursor sat after the last swiped word, once the editor reports it
 
-    // The word the last swipe typed, so backspace and the candidate chips can replace it.
+    // The word the last swipe typed, so backspace and the menu fan can replace it.
     private var lastWord: String? = null
     private var lastCandidates: List<String> = emptyList()
     private var lastCapitalised = false
@@ -67,7 +67,6 @@ class ErgoKeyService : InputMethodService() {
     private fun applySettings() {
         val v = view ?: return
         v.theme = Prefs.theme(this)
-        v.fanSuggestions = Prefs.fanSuggestions(this)
         v.holdMs = Prefs.holdMs(this)
         v.leftHanded = Prefs.leftHanded(this)
         v.fit = Prefs.fit(this, v.leftHanded, layoutFile)
@@ -83,7 +82,7 @@ class ErgoKeyService : InputMethodService() {
     private val host = object : MenuHost {
         override fun openSettings() = open(MainActivity::class.java)
         override fun openFit() = open(FitActivity::class.java)
-        override fun chooseWord(i: Int) = pickCandidate(i)
+        override fun chooseWord(i: Int, variant: Int) = pickCandidate(i, variant)
     }
 
     private fun open(activity: Class<*>) {
@@ -92,7 +91,7 @@ class ErgoKeyService : InputMethodService() {
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        clearSwipe() // chips and the remembered word never carry into another field or a restart
+        clearSwipe() // candidates and the remembered word never carry into another field or a restart
         field = FieldKind.of(info)
         if (Prefs.layoutFile(this) != layoutFile) {
             setInputView(onCreateInputView()) // the settings screen changed the layout
@@ -140,7 +139,7 @@ class ErgoKeyService : InputMethodService() {
     }
 
     /**
-     * A swiped word: type the best candidate and offer the others as chips. A space goes before the
+     * A swiped word: type the best candidate and keep the others for the menu fan. A space goes before the
      * word when a word or punctuation precedes it, never after, so punctuation can follow the word.
      */
     private fun onWord(candidates: List<String>) {
@@ -176,9 +175,9 @@ class ErgoKeyService : InputMethodService() {
         return c !in NO_SPACE_AFTER
     }
 
-    private fun commitWord(candidates: List<String>, index: Int, capitalise: Boolean, lead: Boolean, shiftBefore: Boolean) {
+    private fun commitWord(candidates: List<String>, index: Int, capitalise: Boolean, lead: Boolean, shiftBefore: Boolean, text: String? = null) {
         val ic = currentInputConnection ?: return
-        var w = candidates[index]
+        var w = text ?: candidates[index]
         if (capitalise) w = w.replaceFirstChar { it.uppercase() }
         val text = if (lead) " $w" else w
         ic.commitText(w, 1)
@@ -194,8 +193,12 @@ class ErgoKeyService : InputMethodService() {
         refreshShift()
     }
 
-    /** A chip was tapped: swap the swiped word for that candidate. */
-    private fun pickCandidate(i: Int) {
+    /**
+     * The menu fan chose a candidate: swap the swiped word for it, as the engine gave it (a sentence start is still
+     * capitalised), capitalised or in upper case. Only a form of one
+     * of the engine's own candidates can be typed, never text from outside.
+     */
+    private fun pickCandidate(i: Int, variant: Int = 0) {
         val ic = currentInputConnection ?: return
         val prev = lastWord ?: return
         if (!field.wordFeatures || i !in lastCandidates.indices || !endsBeforeCursor(ic, prev)) return
@@ -203,7 +206,14 @@ class ErgoKeyService : InputMethodService() {
         ic.beginBatchEdit()
         try {
             ic.deleteSurroundingText(prev.length - (if (lastLead) 1 else 0), 0)
-            commitWord(lastCandidates, i, lastCapitalised, lastLead, lastShiftBefore)
+            // The candidate list itself stays as the engine gave it; only the typed text takes the chosen form.
+            val w = lastCandidates[i]
+            val text = when (variant) {
+                1 -> w.replaceFirstChar { it.titlecase(java.util.Locale.ROOT) }
+                2 -> w.uppercase(java.util.Locale.ROOT)
+                else -> null
+            }
+            commitWord(lastCandidates, i, lastCapitalised, lastLead, lastShiftBefore, text)
         } finally {
             ic.endBatchEdit()
         }
