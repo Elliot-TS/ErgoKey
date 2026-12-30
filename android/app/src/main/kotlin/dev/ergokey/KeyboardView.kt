@@ -12,6 +12,11 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import uniffi.ergokey_ffi.Engine
+import uniffi.ergokey_ffi.Fit
+import uniffi.ergokey_ffi.fitIdentity
+import uniffi.ergokey_ffi.fitRotatedAbout
+import uniffi.ergokey_ffi.fitScaledAbout
+import uniffi.ergokey_ffi.fitTranslated
 import uniffi.ergokey_ffi.Gesture
 import uniffi.ergokey_ffi.GestureOptions
 import uniffi.ergokey_ffi.KeyView
@@ -20,10 +25,11 @@ import uniffi.ergokey_ffi.Output
 /**
  * Draws the keys of the active layer and turns each touch into a core call.
  *
- * Layout millimetres map to pixels anchored at the bottom-right of the area above the
- * navigation bar, as the layout format specifies: px = W - (screenWidth - x) * scale, where
- * the scale makes the real screen width equal `screenWidthMm`. y is measured up from the
- * bottom of that area, so keys keep the height above the bottom that the layout gives them.
+ * Layout millimetres go through the user's fit (scale, turn, shift: `Engine.fitMatrix`) to device
+ * millimetres measured from the bottom-right corner (bottom-left for the left hand) of the area
+ * above the navigation bar, then to pixels, where the scale makes the real screen width equal
+ * `screenWidthMm`. Touches take the way back (`fitInverseMatrix`), so the core only ever sees
+ * layout millimetres. With `fitMode` the same view is the fit screen: touches move the keyboard.
  * Every finger is tracked on its own, so fast typing with overlapping touches works.
  */
 @SuppressLint("ViewConstructor")
@@ -47,11 +53,37 @@ class KeyboardView(
         set(value) {
             if (field == value) return
             field = value
+            recompute()
             presses.clear()
             bandPointer = -1
             bandPress = -2
             invalidate()
         }
+    /** The user's fit for the current hand; the setter brings it inside its limits. */
+    var fit: Fit = fitIdentity()
+        set(value) {
+            field = engine.fitFitted(value, leftHanded, screenMm.toDouble(), areaHeightMm())
+            recompute()
+            requestLayout()
+            invalidate()
+        }
+
+    /** The fit screen: the view fills its parent, has no candidate band, and touches move the keyboard. */
+    var fitMode = false
+    var onFitChanged: ((Fit) -> Unit)? = null
+    var pivotCentre = false
+
+    private var fwd = engine.fitMatrix(fitIdentity(), false).toDoubleArray()
+    private var inv = engine.fitInverseMatrix(fitIdentity(), false).toDoubleArray()
+
+    private fun areaHeightMm() = if (fitMode && height > 0 && pxPerMm > 0f) (height - navInset) / pxPerMm.toDouble() else MAX_HEIGHT_MM
+
+    private fun recompute() {
+        fwd = engine.fitMatrix(fit, leftHanded).toDoubleArray()
+        inv = engine.fitInverseMatrix(fit, leftHanded).toDoubleArray()
+        hiMm = engine.fitExtentMm(fit, leftHanded)[3] + 2.0 + if (fitMode) 0.0 else bandMm
+    }
+
     var haptics = true
     var showTrail = true
     var showPreview = true
@@ -85,9 +117,9 @@ class KeyboardView(
     /** Swiping words is allowed (off in password and no-learning fields). */
     var strokesEnabled = false
     private val maxSamples = 4000
+    private companion object { const val MAX_HEIGHT_MM = 150.0 }
 
     private var layer = "base"
-    private val screenW = engine.screenMm()[0]
     private var screenMm = screenWidthMm
     private var pxPerMm = 1f
 
@@ -113,7 +145,7 @@ class KeyboardView(
     /** The view spans the layout's own bottom (y = 0) up to just above the highest key of any layer. */
     private val loMm = 0.0
     private val bandMm = 8.0 // the strip above the keys: candidate chips and the layout button
-    private val hiMm = engine.yRangeMm()[1] + 2.0 + bandMm
+    private var hiMm = engine.yRangeMm()[1] + 2.0 + bandMm
 
     private var navInset = 0
 
@@ -154,24 +186,37 @@ class KeyboardView(
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         pxPerMm = Prefs.shortSidePx(context) / screenMm
-        val h = ((hiMm - loMm) * pxPerMm).toInt() + navInset
+        val h = if (fitMode) MeasureSpec.getSize(heightMeasureSpec) else ((hiMm - loMm) * pxPerMm).toInt() + navInset
         setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), h)
     }
 
-    private fun toPxX(x: Double) = if (leftHanded) ((screenW - x) * pxPerMm).toFloat() else width - ((screenW - x) * pxPerMm).toFloat()
-    private fun toPxY(y: Double) = height - navInset - ((y - loMm) * pxPerMm).toFloat()
-    private fun toMmX(px: Float) = if (leftHanded) screenW - px / pxPerMm.toDouble() else screenW - (width - px) / pxPerMm.toDouble()
-    private fun toMmY(py: Float) = loMm + (height - navInset - py) / pxPerMm.toDouble()
+    // Device millimetres (from the anchor corner, y up) and pixels.
+    private fun devX(px: Float) = if (leftHanded) px / pxPerMm.toDouble() else (px - width) / pxPerMm.toDouble()
+    private fun devY(py: Float) = (height - navInset - py) / pxPerMm.toDouble()
+    private fun pxX(d: Double) = if (leftHanded) (d * pxPerMm).toFloat() else width + (d * pxPerMm).toFloat()
+    private fun pxY(d: Double) = height - navInset - (d * pxPerMm).toFloat()
+
+    // Layout millimetres and pixels, through the fit.
+    private fun toPxX(x: Double, y: Double) = pxX(fwd[0] * x + fwd[2] * y + fwd[4])
+    private fun toPxY(x: Double, y: Double) = pxY(fwd[1] * x + fwd[3] * y + fwd[5])
+    private fun toMmX(px: Float, py: Float): Double {
+        val dx = devX(px); val dy = devY(py)
+        return inv[0] * dx + inv[2] * dy + inv[4]
+    }
+    private fun toMmY(px: Float, py: Float): Double {
+        val dx = devX(px); val dy = devY(py)
+        return inv[1] * dx + inv[3] * dy + inv[5]
+    }
 
     override fun onDraw(canvas: Canvas) {
         canvas.drawColor(0xFF1B1E23.toInt())
-        val radius = (diameter() / 2 * pxPerMm).toFloat()
+        val radius = (diameter() / 2 * pxPerMm * fit.scale).toFloat()
         textPaint.textSize = radius * 0.9f
         val pressed = HashSet<Int>()
         for (i in 0 until presses.size()) pressed.add(presses.valueAt(i).key)
         keys().forEachIndexed { i, k ->
-            val cx = toPxX(k.x)
-            val cy = toPxY(k.y)
+            val cx = toPxX(k.x, k.y)
+            val cy = toPxY(k.x, k.y)
             val lit = (!secure && i in pressed) || (!secure && shifted && k.label == "\u21E7")
             canvas.drawCircle(cx, cy, radius * 0.97f, if (lit) pressedPaint else keyPaint)
             if (showHints) drawHints(canvas, k, cx, cy, radius)
@@ -183,6 +228,7 @@ class KeyboardView(
             canvas.drawText(label, cx, cy + textPaint.textSize / 3, textPaint)
             textPaint.textSize = full
         }
+        if (fitMode) return
         drawTrail(canvas)
         drawBand(canvas)
         drawPreview(canvas)
@@ -190,6 +236,7 @@ class KeyboardView(
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (fitMode) return fitTouch(e)
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 val i = e.actionIndex
@@ -201,8 +248,8 @@ class KeyboardView(
                     }
                     return true
                 }
-                val x = toMmX(e.getX(i))
-                val y = toMmY(e.getY(i))
+                val x = toMmX(e.getX(i), e.getY(i))
+                val y = toMmY(e.getX(i), e.getY(i))
                 val key = engine.hit(layer, x, y)
                 if (key >= 0) {
                     val p = Press(key)
@@ -216,9 +263,9 @@ class KeyboardView(
                 for (i in 0 until e.pointerCount) {
                     val p = presses.get(e.getPointerId(i)) ?: continue
                     for (h in 0 until e.historySize) {
-                        add(p, toMmX(e.getHistoricalX(i, h)), toMmY(e.getHistoricalY(i, h)), e.getHistoricalEventTime(h))
+                        add(p, toMmX(e.getHistoricalX(i, h), e.getHistoricalY(i, h)), toMmY(e.getHistoricalX(i, h), e.getHistoricalY(i, h)), e.getHistoricalEventTime(h))
                     }
-                    add(p, toMmX(e.getX(i)), toMmY(e.getY(i)), e.eventTime)
+                    add(p, toMmX(e.getX(i), e.getY(i)), toMmY(e.getX(i), e.getY(i)), e.eventTime)
                 }
                 if ((showTrail || showPreview) && !secure && presses.size() > 0) invalidate()
             }
@@ -238,7 +285,7 @@ class KeyboardView(
                 val p = presses.get(id)
                 presses.remove(id)
                 if (p != null) {
-                    add(p, toMmX(e.getX(i)), toMmY(e.getY(i)), e.eventTime)
+                    add(p, toMmX(e.getX(i), e.getY(i)), toMmY(e.getX(i), e.getY(i)), e.eventTime)
                     finish(p)
                 }
                 invalidate()
@@ -265,7 +312,7 @@ class KeyboardView(
 
     /** Hand the finished touch to the core and act on what it decided. */
     private fun finish(p: Press) {
-        val options = GestureOptions(strokes = strokesEnabled, strokeMs = strokeMs, maxWords = 5u)
+        val options = GestureOptions(strokes = strokesEnabled, strokeMs = strokeMs, maxWords = 5u, fitScale = fit.scale)
         when (val g = engine.gesture(layer, p.xs, p.ys, p.ts, options)) {
             is Gesture.Nothing -> Unit
             is Gesture.Word -> emitWord(g.candidates)
@@ -330,8 +377,8 @@ class KeyboardView(
             if (p.xs.size < 3) continue
             val path = Path()
             val from = maxOf(0, p.xs.size - 300)
-            path.moveTo(toPxX(p.xs[from]), toPxY(p.ys[from]))
-            for (j in from + 1 until p.xs.size) path.lineTo(toPxX(p.xs[j]), toPxY(p.ys[j]))
+            path.moveTo(toPxX(p.xs[from], p.ys[from]), toPxY(p.xs[from], p.ys[from]))
+            for (j in from + 1 until p.xs.size) path.lineTo(toPxX(p.xs[j], p.ys[j]), toPxY(p.xs[j], p.ys[j]))
             canvas.drawPath(path, trailPaint)
         }
     }
@@ -353,8 +400,8 @@ class KeyboardView(
             val dy = p.ys[n - 1] - p.ys[0]
             // A slow move is a word swipe, not a dart: no bubble then.
             if (strokesEnabled && p.ts[n - 1] - p.ts[0] > strokeMs) continue
-            val tap = engine.resolve(layer, p.key, 0.0, 0.0)
-            val out = engine.resolve(layer, p.key, dx, dy)
+            val tap = engine.resolve(layer, p.key, 0.0, 0.0, fit.scale)
+            val out = engine.resolve(layer, p.key, dx, dy, fit.scale)
             if (out == tap) continue // still a tap: nothing different to show
             val raw = when (out) {
                 is Output.Text -> if (shifted) out.text.uppercase() else out.text
@@ -370,17 +417,70 @@ class KeyboardView(
             }
             val text = if (raw.length > 6) raw.take(5) + "\u2026" else raw
             if (text.isBlank()) continue
-            val d = (diameter() * pxPerMm).toFloat()
+            val d = (diameter() * pxPerMm * fit.scale).toFloat()
             bubbleText.textSize = d * 0.6f
             val w = minOf(width.toFloat(), maxOf(d * 1.1f, bubbleText.measureText(text) + d * 0.5f))
-            val cx = toPxX(p.xs[n - 1]).coerceIn(w / 2, maxOf(w / 2, width - w / 2))
+            val cx = toPxX(p.xs[n - 1], p.ys[n - 1]).coerceIn(w / 2, maxOf(w / 2, width - w / 2))
             // Above the finger, but never over the candidate band; below the finger if there is no room.
-            var cy = toPxY(p.ys[n - 1]) - d * 1.4f
-            if (cy - d * 0.55f < bandPx()) cy = toPxY(p.ys[n - 1]) + d * 1.4f
+            var cy = toPxY(p.xs[n - 1], p.ys[n - 1]) - d * 1.4f
+            if (cy - d * 0.55f < bandPx()) cy = toPxY(p.xs[n - 1], p.ys[n - 1]) + d * 1.4f
             val r = RectF(cx - w / 2, cy - d * 0.55f, cx + w / 2, cy + d * 0.55f)
             canvas.drawRoundRect(r, d / 4, d / 4, bubblePaint)
             canvas.drawText(text, cx, cy + bubbleText.textSize / 3, bubbleText)
         }
+    }
+
+    // ---- The fit screen: drag to move, pinch to resize, twist to turn. ----
+
+    private val fp = FloatArray(4)
+    private var fn = 0
+
+    /** Remember where up to two fingers are, leaving out the one at index [skip]. */
+    private fun grab(e: MotionEvent, skip: Int): Int {
+        var n = 0
+        for (i in 0 until e.pointerCount) {
+            if (i == skip || n == 2) continue
+            fp[n * 2] = e.getX(i); fp[n * 2 + 1] = e.getY(i)
+            n++
+        }
+        return n
+    }
+
+    private fun fitTouch(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> fn = grab(e, -1)
+            MotionEvent.ACTION_POINTER_UP -> fn = grab(e, e.actionIndex)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> fn = 0
+            MotionEvent.ACTION_MOVE -> {
+                val old = fp.copyOf()
+                val before = fn
+                fn = grab(e, -1)
+                if (fn == before && fn > 0) adjust(old, fn)
+            }
+        }
+        return true
+    }
+
+    private fun adjust(old: FloatArray, n: Int) {
+        var f = fit
+        if (n == 2) {
+            val pivot = engine.fitPivot(leftHanded, pivotCentre)
+            val v0x = devX(old[2]) - devX(old[0]); val v0y = devY(old[3]) - devY(old[1])
+            val v1x = devX(fp[2]) - devX(fp[0]); val v1y = devY(fp[3]) - devY(fp[1])
+            val l0 = Math.hypot(v0x, v0y); val l1 = Math.hypot(v1x, v1y)
+            if (l0 > 1.0 && l1 > 1.0) {
+                f = fitScaledAbout(f, pivot[0], pivot[1], f.scale * l1 / l0)
+                var turn = Math.toDegrees(Math.atan2(v1y, v1x) - Math.atan2(v0y, v0x))
+                if (turn > 180) turn -= 360 else if (turn <= -180) turn += 360
+                f = fitRotatedAbout(f, pivot[0], pivot[1], f.rotationDeg + turn)
+            }
+        }
+        val ox = (0 until n).sumOf { devX(old[it * 2]) } / n
+        val oy = (0 until n).sumOf { devY(old[it * 2 + 1]) } / n
+        val nx = (0 until n).sumOf { devX(fp[it * 2]) } / n
+        val ny = (0 until n).sumOf { devY(fp[it * 2 + 1]) } / n
+        fit = fitTranslated(f, nx - ox, ny - oy)
+        onFitChanged?.invoke(fit)
     }
 
     private val hintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
@@ -397,7 +497,7 @@ class KeyboardView(
         if (k.darts.isEmpty()) return
         val size = radius * 0.5f
         for (d in k.darts) {
-            val dir = Hints.direction(d.angle, leftHanded)
+            val dir = Hints.direction(d.angle, leftHanded, fit.rotationDeg)
             val ux = dir.first
             val uy = dir.second
             var text = Hints.shorten(d.label)

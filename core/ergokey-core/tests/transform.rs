@@ -139,3 +139,130 @@ fn angles_stay_in_range() {
     };
     assert!((t.angle_to_device(-100.0) - 290.0).abs() < 1e-9);
 }
+
+fn centres() -> Vec<(f64, f64)> {
+    // A rough QWERTY-like block in the anchor frame (bottom-right origin).
+    (0..30)
+        .map(|i| {
+            (
+                -(f64::from(i % 10) * 6.0 + 4.0),
+                f64::from(i / 10) * 7.0 + 4.0,
+            )
+        })
+        .collect()
+}
+
+fn area_right() -> Area {
+    Area {
+        min_x: -71.0,
+        max_x: 0.0,
+        min_y: 0.0,
+        max_y: 150.0,
+    }
+}
+
+#[test]
+fn matrices_agree_with_the_point_functions() {
+    let mut g = Lcg(11);
+    for _ in 0..500 {
+        let t = Transform {
+            scale: g.range(MIN_SCALE, MAX_SCALE),
+            rotation_deg: g.range(-90.0, 90.0),
+            offset: (g.range(-30.0, 30.0), g.range(-30.0, 30.0)),
+        };
+        let p = (g.range(-70.0, 0.0), g.range(0.0, 155.0));
+        let m = t.matrix();
+        let d = (
+            m[0] * p.0 + m[2] * p.1 + m[4],
+            m[1] * p.0 + m[3] * p.1 + m[5],
+        );
+        assert!(close(d, t.to_device(p)));
+        let i = t.inverse_matrix();
+        let back = (
+            i[0] * d.0 + i[2] * d.1 + i[4],
+            i[1] * d.0 + i[3] * d.1 + i[5],
+        );
+        assert!(close(back, p), "{t:?}");
+    }
+}
+
+#[test]
+fn fitted_keeps_every_key_inside_and_is_idempotent() {
+    let mut g = Lcg(5);
+    let cs = centres();
+    let area = area_right();
+    for _ in 0..1000 {
+        let t = Transform {
+            scale: g.range(0.2, 3.0),
+            rotation_deg: g.range(-400.0, 400.0),
+            offset: (g.range(-200.0, 200.0), g.range(-200.0, 200.0)),
+        };
+        let f = t.fitted(&cs, 6.64, area);
+        assert!(
+            f.scale >= MIN_SCALE - 1e-9 && f.scale <= MAX_SCALE + 1e-9,
+            "{f:?}"
+        );
+        assert!(f.rotation_deg.abs() <= MAX_ROTATION_DEG + 1e-9);
+        assert!(f.scale * 6.64 >= MIN_KEY_MM - 1e-9, "keys too small {f:?}");
+        let r = f.scale * 6.64 / 2.0;
+        for &c in &cs {
+            let d = f.to_device(c);
+            assert!(
+                d.0 - r >= area.min_x - 1e-6 && d.0 + r <= area.max_x + 1e-6,
+                "{f:?} {d:?}"
+            );
+            assert!(
+                d.1 - r >= area.min_y - 1e-6 && d.1 + r <= area.max_y + 1e-6,
+                "{f:?} {d:?}"
+            );
+        }
+        let again = f.fitted(&cs, 6.64, area);
+        assert!(
+            (again.scale - f.scale).abs() < 1e-9 && close(again.offset, f.offset),
+            "{f:?} {again:?}"
+        );
+    }
+}
+
+#[test]
+fn fitted_survives_non_finite_input_and_empty_layouts() {
+    let cs = centres();
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let t = Transform {
+            scale: bad,
+            rotation_deg: bad,
+            offset: (bad, bad),
+        };
+        let f = t.fitted(&cs, 6.64, area_right());
+        assert!(f.scale.is_finite() && f.rotation_deg.is_finite() && f.offset.0.is_finite());
+    }
+    let f = Transform::default().fitted(&[], 6.64, area_right());
+    assert_eq!(f, Transform::default());
+    let f = Transform::default().fitted(&cs, 0.0, area_right());
+    assert!(f.scale.is_finite());
+}
+
+#[test]
+fn an_untouched_fit_that_already_fits_is_unchanged() {
+    let cs = centres();
+    let t = Transform {
+        scale: 1.0,
+        rotation_deg: 0.0,
+        offset: (-1.0, 1.0),
+    };
+    let f = t.fitted(&cs, 6.64, area_right());
+    assert_eq!(f, t);
+}
+
+#[test]
+fn translated_moves_every_point_by_the_same_amount() {
+    let t = Transform {
+        scale: 1.3,
+        rotation_deg: 20.0,
+        offset: (2.0, 3.0),
+    };
+    let m = t.translated((5.0, -4.0));
+    let p = (-20.0, 40.0);
+    let (a, b) = (t.to_device(p), m.to_device(p));
+    assert!(close((b.0 - a.0, b.1 - a.1), (5.0, -4.0)));
+}

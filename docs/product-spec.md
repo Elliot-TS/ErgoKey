@@ -76,7 +76,7 @@ One slider drives three values that the research found interact. Defaults come f
 
 Full-screen view that draws the keyboard in the app (not the real IME) so it can be dragged.
 
-- **Scale** (pinch or slider), **position** (drag), **rotation** (twist or slider).
+- **Scale** (pinch), **position** (drag), **rotation** (twist). v1 has no sliders.
 - Rotation pivots on the **bottom-right corner** by default (the layout's anchor). A toggle rotates about the **keyboard centre** instead; this only changes how the offset is recomputed, not what is stored.
 - Live preview of key size in real millimetres; sanity limits prevent keys leaving the screen or shrinking below a usable size.
 - **Reset** and **Done**.

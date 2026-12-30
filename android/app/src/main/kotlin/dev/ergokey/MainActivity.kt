@@ -66,6 +66,10 @@ class MainActivity : Activity() {
         fillLayouts()
         root.addView(layoutGroup, LinearLayout.LayoutParams(match, wrap))
         root.addView(android.widget.Button(this).apply {
+            text = "Adjust fit\u2026"
+            setOnClickListener { startActivity(Intent(this@MainActivity, FitActivity::class.java)) }
+        }, LinearLayout.LayoutParams(wrap, wrap).apply { setMargins(pad, 0, pad, 0) })
+        root.addView(android.widget.Button(this).apply {
             text = "Import a layout file\u2026"
             setOnClickListener {
                 startActivityForResult(

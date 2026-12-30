@@ -70,4 +70,27 @@ object Prefs {
     fun strokeMs(context: Context) = prefs(context).getInt("stroke_ms", DEFAULT_STROKE_MS).coerceIn(MIN_STROKE_MS, MAX_STROKE_MS)
     fun setStrokeMs(context: Context, v: Int) =
         prefs(context).edit().putInt("stroke_ms", v.coerceIn(MIN_STROKE_MS, MAX_STROKE_MS)).apply()
+
+    /** The fit of one hand (scale, turn, shift); anything missing or not a number gives no fit. */
+    fun fit(context: Context, left: Boolean): uniffi.ergokey_ffi.Fit {
+        val p = prefs(context)
+        val k = if (left) "fit_l_" else "fit_r_"
+        val v = listOf("scale", "rot", "ox", "oy").map { p.getFloat(k + it, Float.NaN) }
+        if (v.any { !it.isFinite() }) return uniffi.ergokey_ffi.fitIdentity()
+        return uniffi.ergokey_ffi.Fit(v[0].toDouble(), v[1].toDouble(), v[2].toDouble(), v[3].toDouble())
+    }
+
+    fun setFit(context: Context, left: Boolean, f: uniffi.ergokey_ffi.Fit) {
+        val k = if (left) "fit_l_" else "fit_r_"
+        val vals = listOf(f.scale, f.rotationDeg, f.offsetX, f.offsetY)
+        if (vals.any { !it.isFinite() }) return
+        prefs(context).edit()
+            .putFloat(k + "scale", vals[0].toFloat()).putFloat(k + "rot", vals[1].toFloat())
+            .putFloat(k + "ox", vals[2].toFloat()).putFloat(k + "oy", vals[3].toFloat()).apply()
+    }
+
+    fun resetFit(context: Context, left: Boolean) {
+        val k = if (left) "fit_l_" else "fit_r_"
+        prefs(context).edit().remove(k + "scale").remove(k + "rot").remove(k + "ox").remove(k + "oy").apply()
+    }
 }
