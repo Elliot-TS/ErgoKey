@@ -34,5 +34,6 @@ jobs:
       - run: python3 android/tools/check-manifest.py android/app/src/main/AndroidManifest.xml
       - name: No logging except the two load-failure messages
         run: |
-          bad=$(grep -rnE 'Log\.[divwe]\(|println|printStackTrace|Timber' android/app/src/main | grep -v 'cannot load' || true)
-          if [ -n "$bad" ]; then echo "$bad"; echo "Logging is limited to load failures (docs/security.md)"; exit 1; fi
+          bad=$(grep -rnE 'Log\.[a-z]+\(|Log\s*$|\bL\.[a-z]\(|println|print\(|printf|printStackTrace|Timber|Logger|System\.(out|err)|Slog' android/app/src \
+            | grep -vE 'Log\.e\(TAG, "cannot load (layout \$name|the word list)", e\)|:import android\.util\.Log$' || true)
+          if [ -n "$bad" ]; then echo "$bad"; echo "Logging is limited to two load failures (docs/security.md)"; exit 1; fi

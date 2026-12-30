@@ -64,4 +64,42 @@ class FieldKindTest {
         assertFalse(FieldKind.SAFE.wordFeatures)
         assertFalse(field(InputType.TYPE_NULL).wordFeatures)
     }
+
+    @Test fun passwordWithOtherFlagsIsStillSecure() {
+        val flags = listOf(
+            InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS, InputType.TYPE_TEXT_FLAG_MULTI_LINE,
+            InputType.TYPE_TEXT_FLAG_CAP_WORDS, InputType.TYPE_TEXT_FLAG_AUTO_CORRECT, 0,
+        )
+        val variations = listOf(
+            InputType.TYPE_TEXT_VARIATION_PASSWORD, InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+            InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
+        )
+        for (v in variations) for (f in flags) {
+            val f2 = field(text or v or f, EditorInfo.IME_ACTION_DONE)
+            assertTrue("0x${(text or v or f).toString(16)}", f2.secure && !f2.wordFeatures)
+        }
+        val n = field(InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD or InputType.TYPE_NUMBER_FLAG_DECIMAL)
+        assertTrue(n.secure)
+    }
+
+    @Test fun otherProseVariationsStillGetWordFeatures() {
+        val kinds = listOf(
+            InputType.TYPE_TEXT_VARIATION_PERSON_NAME, InputType.TYPE_TEXT_VARIATION_POSTAL_ADDRESS,
+            InputType.TYPE_TEXT_VARIATION_SHORT_MESSAGE, InputType.TYPE_TEXT_VARIATION_LONG_MESSAGE,
+            InputType.TYPE_TEXT_VARIATION_NORMAL,
+        )
+        for (k in kinds) assertTrue("0x${k.toString(16)}", field(text or k).wordFeatures)
+        assertTrue(field(text or InputType.TYPE_TEXT_FLAG_MULTI_LINE).wordFeatures)
+    }
+
+    @Test fun otherClassesWithTheTextPasswordBitsAreNotMistakenForPasswords() {
+        // 0x80 is the text password variation; in other classes the same bits mean something else.
+        assertTrue(!field(InputType.TYPE_CLASS_PHONE or 0x80).secure)
+        assertTrue(!field(InputType.TYPE_CLASS_DATETIME or 0x80).secure)
+    }
+
+    @Test fun noFieldIsFullyLockedDown() {
+        val f = FieldKind.of(null)
+        assertTrue(f.secure && f.incognito && !f.wordFeatures)
+    }
 }
