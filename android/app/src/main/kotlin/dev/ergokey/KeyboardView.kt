@@ -4,6 +4,8 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
+import android.view.HapticFeedbackConstants
 import android.graphics.RectF
 import android.util.SparseArray
 import android.view.MotionEvent
@@ -39,6 +41,13 @@ class KeyboardView(
         val ys = ArrayList<Double>()
         val ts = ArrayList<Double>()
     }
+
+    /** Mirror the layout for the left hand: anchored bottom-left, flipped. The core never knows. */
+    var leftHanded = false
+        set(value) { field = value; presses.clear(); invalidate() }
+    var haptics = true
+    var showTrail = true
+    var strokeMs = 200.0
 
     /** Letters are drawn as capitals while shift is on. */
     var shifted = false
@@ -132,9 +141,9 @@ class KeyboardView(
         setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), h)
     }
 
-    private fun toPxX(x: Double) = width - ((screenW - x) * pxPerMm).toFloat()
+    private fun toPxX(x: Double) = if (leftHanded) ((screenW - x) * pxPerMm).toFloat() else width - ((screenW - x) * pxPerMm).toFloat()
     private fun toPxY(y: Double) = height - navInset - ((y - loMm) * pxPerMm).toFloat()
-    private fun toMmX(px: Float) = screenW - (width - px) / pxPerMm.toDouble()
+    private fun toMmX(px: Float) = if (leftHanded) screenW - px / pxPerMm.toDouble() else screenW - (width - px) / pxPerMm.toDouble()
     private fun toMmY(py: Float) = loMm + (height - navInset - py) / pxPerMm.toDouble()
 
     override fun onDraw(canvas: Canvas) {
@@ -151,6 +160,7 @@ class KeyboardView(
             val label = if (shifted && k.label.length == 1) k.label.uppercase() else k.label
             canvas.drawText(label, cx, cy + textPaint.textSize / 3, textPaint)
         }
+        drawTrail(canvas)
         drawBand(canvas)
     }
 
@@ -173,6 +183,7 @@ class KeyboardView(
                 if (key >= 0) {
                     val p = Press(key)
                     add(p, x, y, e.eventTime)
+                    if (haptics) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                     presses.put(e.getPointerId(i), p)
                 }
                 invalidate()
@@ -185,6 +196,7 @@ class KeyboardView(
                     }
                     add(p, toMmX(e.getX(i)), toMmY(e.getY(i)), e.eventTime)
                 }
+                if (showTrail) invalidate()
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
                 val i = e.actionIndex
@@ -229,7 +241,7 @@ class KeyboardView(
 
     /** Hand the finished touch to the core and act on what it decided. */
     private fun finish(p: Press) {
-        val options = GestureOptions(strokes = strokesEnabled, strokeMs = 200.0, maxWords = 5u)
+        val options = GestureOptions(strokes = strokesEnabled, strokeMs = strokeMs, maxWords = 5u)
         when (val g = engine.gesture(layer, p.xs, p.ys, p.ts, options)) {
             is Gesture.Nothing -> Unit
             is Gesture.Word -> emitWord(g.candidates)
@@ -254,14 +266,15 @@ class KeyboardView(
         chipTextPaint.textSize = h * 0.42f
         chipTextPaint.textAlign = Paint.Align.CENTER
         val bw = h * 1.3f
-        toggleRect = RectF(width - bw - pad, pad, width - pad, h - pad)
+        toggleRect = if (leftHanded) RectF(pad, pad, pad + bw, h - pad) else RectF(width - bw - pad, pad, width - pad, h - pad)
         canvas.drawRoundRect(toggleRect, h / 4, h / 4, chipPaint)
         canvas.drawText(toggleLabel, toggleRect.centerX(), toggleRect.centerY() + chipTextPaint.textSize / 3, chipTextPaint)
         chipRects.clear()
-        var x = pad
+        var x = if (leftHanded) toggleRect.right + pad else pad
+        val limit = if (leftHanded) width - pad else toggleRect.left - pad
         for (c in if (secure) emptyList() else candidates) {
             val w = chipTextPaint.measureText(c) + h * 0.7f
-            if (x + w > toggleRect.left - pad) break
+            if (x + w > limit) break
             val r = RectF(x, pad, x + w, h - pad)
             chipRects.add(r)
             canvas.drawRoundRect(r, h / 4, h / 4, chipPaint)
@@ -275,5 +288,26 @@ class KeyboardView(
         if (y > bandPx()) return -2
         if (toggleRect.contains(x, y)) return -1
         return chipRects.indexOfFirst { it.contains(x, y) }.let { if (it < 0) -2 else it }
+    }
+
+    private val trailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xCC9AB6D1.toInt()
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+
+    /** The path of each finger that is swiping a word. Not drawn in password fields. */
+    private fun drawTrail(canvas: Canvas) {
+        if (!showTrail || secure || !strokesEnabled) return
+        trailPaint.strokeWidth = pxPerMm * 1.2f
+        for (i in 0 until presses.size()) {
+            val p = presses.valueAt(i)
+            if (p.xs.size < 3) continue
+            val path = Path()
+            path.moveTo(toPxX(p.xs[0]), toPxY(p.ys[0]))
+            for (j in 1 until p.xs.size) path.lineTo(toPxX(p.xs[j]), toPxY(p.ys[j]))
+            canvas.drawPath(path, trailPaint)
+        }
     }
 }
