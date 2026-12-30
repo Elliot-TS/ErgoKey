@@ -1,0 +1,19 @@
+# Rust
+core/target/
+# Android / Gradle
+android/.gradle/
+android/build/
+android/**/build/
+android/local.properties
+*.keystore
+*.jks
+# Editors, OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+*.p12
+*.pk8
+keystore.properties
+**/.idea/
+*.iml
