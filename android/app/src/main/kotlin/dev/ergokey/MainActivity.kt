@@ -99,7 +99,7 @@ class MainActivity : Activity() {
         }
         step(1, "Turn ErgoKey on in the keyboard list", enabled, "Open list") { startActivity(android.content.Intent(android.provider.Settings.ACTION_INPUT_METHOD_SETTINGS)) }
         step(2, "Choose ErgoKey as your keyboard", selected, if (enabled) "Choose" else null) { imm().showInputMethodPicker() }
-        card.addView(ui.text("Android warns that any keyboard can see what you type. ErgoKey has no network access and stores no typed text; see Privacy and licences below.", 12f, theme.textDim), ui.lp(top = 10))
+        card.addView(ui.text("Android warns that any keyboard can see what you type. ErgoKey has no network access and stores no typed text, only the words you teach it; see Privacy and licences below.", 12f, theme.textDim), ui.lp(top = 10))
         holder.addView(card, ui.lp(bottom = 16))
     }
 
@@ -264,7 +264,8 @@ class MainActivity : Activity() {
     private fun aboutCard(): View {
         val card = ui.card()
         card.addView(ui.text("Private by design", 16f))
-        card.addView(ui.text("ErgoKey has no network access, stores no typed text and writes no keystrokes to any log. Password fields get no suggestions, no swiping and no key highlights.", 13f, theme.textDim), ui.lp(top = 4))
+        card.addView(ui.text("ErgoKey has no network access, stores no typed text (only the words you teach its personal dictionary, on this phone) and writes no keystrokes to any log. Password fields get no suggestions, no swiping and no key highlights.", 13f, theme.textDim), ui.lp(top = 4))
+        card.addView(ui.button("Personal dictionary") { startActivity(Intent(this, DictionaryActivity::class.java)) }, ui.lp(top = 12))
         card.addView(ui.button("Privacy and licences") { startActivity(Intent(this, AboutActivity::class.java)) }, ui.lp(top = 12))
         return card
     }
