@@ -4,6 +4,8 @@
 
 `thumb-keyboard` version 1, as already defined and exported by the designer. Full description: [research/arc-grid/07-keyboard-json.md](research/arc-grid/07-keyboard-json.md). Bundled examples are in [`layouts/`](../layouts/) (`QWERTY.json`, `12-key.json`); the `*-arcs.json` files are design-tool exports and are **not** read by the keyboard.
 
+Layouts may define extra pages in `layers` (for example the numeric layer in `QWERTY.json`); see the keyboard export doc.
+
 Validation rules applied on import are in the [product spec §6](product-spec.md#6-layouts).
 
 ## Settings

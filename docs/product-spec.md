@@ -117,7 +117,7 @@ Skippable; reachable from settings. For QWERTY: tap and swipe. For dart layouts:
 - Swiping is off in password and number fields.
 
 ### Field awareness
-The keyboard reads the field's input type: no suggestions or swipe in passwords, URL/email types may change the default key behaviour, number fields get digits (a layer from the layout, or a fallback). Exact behaviours are tracked in the roadmap.
+The keyboard reads the field's input type: no suggestions or swipe in passwords, URL/email types may change the default key behaviour, number fields open the layout's numeric layer when it has one, otherwise the platform's numeric entry. Exact behaviours are tracked in the roadmap.
 
 ## 9. Data
 
@@ -137,7 +137,7 @@ All data stays on the device. Export/import of settings is a v1 nice-to-have.
 
 ## 11. Decisions for v1
 
-- **Bundled QWERTY** is `layouts/QWERTY.json` exactly. It has letters, space, enter, backspace and shift, and one dart key (comma) carrying `- ? ! " . '`. It has no digits or symbols, and the layout format has no layers, so number fields use the platform's numeric entry until layout layers exist (tracked in the [roadmap](roadmap.md)).
+- **Bundled QWERTY** is `layouts/QWERTY.json` exactly. It has letters, space, enter, backspace and shift, and one dart key (comma) carrying `- ? ! " . '`. Its shift key carries a dart (flick up) that opens the **numeric layer**: the 12-key structure with digits `0-9` on taps, symbols on flicks, taps for `.` and `,`, and an `abc` key to return. Tap shift still shifts.
 - **Bundled 12-key** is `layouts/12-key.json`. Digits, symbols and cursor movement live on its darts.
 - **Fit** is manual in v1 (drag, pinch, rotate). Guided "tap a few targets" calibration is later.
 - **Sensitivity** end points are tuned on a device during M4 and then fixed.
