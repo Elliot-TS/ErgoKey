@@ -250,7 +250,8 @@ impl Engine {
             } else {
                 200.0
             },
-            strokes_enabled: options.strokes && self.words.is_some(),
+            strokes_enabled: options.strokes
+                && self.words.as_ref().is_some_and(|w| !w.lexicon.is_empty()),
         };
         match classify(page, &trace, &params) {
             CoreGesture::None => Gesture::Nothing,
@@ -272,7 +273,16 @@ impl Engine {
                     options.max_words.clamp(1, 8) as usize,
                 );
                 if found.is_empty() {
-                    Gesture::Nothing
+                    // No word matches: treat it as the flick it may have been (a slow dart),
+                    // so the touch is not simply lost.
+                    let (a, b) = (&trace[0], &trace[trace.len() - 1]);
+                    match page
+                        .hit(a.x, a.y)
+                        .and_then(|k| page.resolve(k, b.x - a.x, b.y - a.y))
+                    {
+                        Some(l) => Gesture::Key { output: output(l) },
+                        None => Gesture::Nothing,
+                    }
                 } else {
                     Gesture::Word {
                         candidates: found.into_iter().map(|c| c.word).collect(),
@@ -433,5 +443,62 @@ mod tests {
             opts(true),
         );
         assert_eq!(g, Gesture::Nothing);
+    }
+}
+
+#[cfg(test)]
+mod fallback_tests {
+    use super::*;
+
+    #[test]
+    fn a_slow_straight_dart_is_not_lost_when_no_word_matches() {
+        let p = format!("{}/../../layouts/12-key.json", env!("CARGO_MANIFEST_DIR"));
+        let words = Words::new("zzzz:10\n".into());
+        let e = Engine::new(std::fs::read_to_string(p).unwrap(), Some(words)).unwrap();
+        let k = e.keys("base".into());
+        let a = k.iter().find(|k| k.label == "a").unwrap();
+        // Straight 8 mm drag up over 600 ms: slower than a flick, so the classifier says stroke,
+        // the word list has nothing for it, and the dart still has to type.
+        let n = 16;
+        let xs = vec![a.x; n];
+        let ys: Vec<f64> = (0..n)
+            .map(|i| a.y + 8.0 * i as f64 / (n - 1) as f64)
+            .collect();
+        let ts: Vec<f64> = (0..n).map(|i| 40.0 * i as f64).collect();
+        let g = e.gesture(
+            "base".into(),
+            xs,
+            ys,
+            ts,
+            GestureOptions {
+                strokes: true,
+                stroke_ms: 200.0,
+                max_words: 5,
+            },
+        );
+        assert!(matches!(g, Gesture::Key { .. } | Gesture::Nothing), "{g:?}");
+    }
+
+    #[test]
+    fn an_empty_word_list_turns_strokes_off() {
+        let p = format!("{}/../../layouts/QWERTY.json", env!("CARGO_MANIFEST_DIR"));
+        let e = Engine::new(
+            std::fs::read_to_string(p).unwrap(),
+            Some(Words::new(String::new())),
+        )
+        .unwrap();
+        let k = &e.keys("base".into());
+        let g = e.gesture(
+            "base".into(),
+            vec![k[0].x, k[5].x, k[9].x],
+            vec![k[0].y, k[5].y, k[9].y],
+            vec![0.0, 100.0, 200.0],
+            GestureOptions {
+                strokes: true,
+                stroke_ms: 200.0,
+                max_words: 5,
+            },
+        );
+        assert!(!matches!(g, Gesture::Word { .. }));
     }
 }

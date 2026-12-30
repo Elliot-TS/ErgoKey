@@ -1814,7 +1814,6 @@ appreciate:47
 bigger:47
 breaking:47
 discovered:47
-dont:47
 dry:47
 edge:47
 evil:47
@@ -2034,7 +2033,6 @@ historical:47
 homes:47
 honestly:47
 honor:47
-im:47
 jump:47
 launch:47
 listed:47
@@ -2873,7 +2871,6 @@ steam:45
 suffered:45
 survive:45
 tall:45
-thats:45
 theatre:45
 therapy:45
 witness:45
@@ -3872,7 +3869,6 @@ apps:44
 awarded:44
 banking:44
 breast:44
-cant:44
 carter:44
 chelsea:44
 chemistry:44
@@ -5254,7 +5250,6 @@ costume:42
 craig:42
 deleted:42
 devoted:42
-didnt:42
 displayed:42
 dominated:42
 earl:42
@@ -6495,7 +6490,6 @@ diesel:40
 dimensions:40
 dip:40
 disturbing:40
-doesnt:40
 dot:40
 dresses:40
 dylan:40
@@ -6858,7 +6852,6 @@ innings:40
 insects:40
 instructor:40
 isolation:40
-ive:40
 justified:40
 keeper:40
 lamb:40
@@ -8290,7 +8283,6 @@ sums:39
 sworn:39
 tel:39
 terrific:39
-theres:39
 titans:39
 tomatoes:39
 tory:39
@@ -8365,7 +8357,6 @@ hopkins:39
 imprisonment:39
 indonesian:39
 irs:39
-isnt:39
 jenny:39
 ji:39
 lacks:39
@@ -8549,7 +8540,6 @@ undoubtedly:39
 uniforms:39
 verify:39
 villain:39
-whats:39
 whistle:39
 wife's:39
 workshops:39
@@ -8801,7 +8791,6 @@ wheelchair:39
 whore:39
 wiped:39
 yahoo:39
-youre:39
 yourselves:39
 accompanying:38
 accusations:38
@@ -11398,7 +11387,6 @@ uni:37
 updating:37
 urges:37
 wallpaper:37
-wasnt:37
 watt:37
 weighs:37
 willis:37
@@ -14338,7 +14326,6 @@ alleviate:35
 amd:35
 anarchy:35
 ang:35
-arent:35
 artist's:35
 ashore:35
 aura:35
@@ -14820,7 +14807,6 @@ growers:35
 handler:35
 hangover:35
 haters:35
-havent:35
 havoc:35
 hee:35
 hind:35
@@ -15153,7 +15139,6 @@ techno:35
 teller:35
 textiles:35
 therapies:35
-theyre:35
 trance:35
 translating:35
 traveller:35
@@ -15166,7 +15151,6 @@ weaken:35
 webcam:35
 wen:35
 weston:35
-wouldnt:35
 xavier:35
 yorker:35
 abel:35
@@ -16282,7 +16266,6 @@ coroner:34
 correctional:34
 correspondents:34
 corridors:34
-couldnt:34
 creamy:34
 cubes:34
 daryl:34
@@ -18276,7 +18259,6 @@ adherence:33
 adjective:33
 adjourned:33
 administration's:33
-aint:33
 amnesia:33
 amplified:33
 angola:33
@@ -22008,7 +21990,6 @@ wield:32
 woodwork:32
 yall:32
 yellowish:32
-youll:32
 yt:32
 accompanies:32
 acidity:32
@@ -22714,7 +22695,6 @@ hari:32
 heaters:32
 hebrews:32
 hepburn:32
-heres:32
 hogwarts:32
 hookup:32
 hopelessly:32
@@ -22818,7 +22798,6 @@ scorers:32
 sewn:32
 shaggy:32
 shelling:32
-shouldnt:32
 shrunk:32
 sitter:32
 sixers:32
@@ -24059,7 +24038,6 @@ whit:31
 whitehead:31
 yemeni:31
 yoko:31
-youve:31
 yung:31
 abode:31
 abomination:31
@@ -26677,7 +26655,6 @@ weekend's:31
 weirdly:31
 where'd:31
 whiplash:31
-whos:31
 wildcat:31
 woodworking:31
 worsen:31
@@ -26809,7 +26786,6 @@ globes:30
 glorify:30
 gunnar:30
 guo:30
-hasnt:30
 heartwarming:30
 henrietta:30
 heretics:30
@@ -31793,7 +31769,6 @@ washburn:29
 washers:29
 weimar:29
 weirdness:29
-werent:29
 westgate:29
 wheatley:29
 wheelchairs:29
@@ -35866,7 +35841,6 @@ vegeta:28
 verdi:28
 verity:28
 victimization:28
-weve:28
 whiteside:28
 whitmore:28
 wicks:28
@@ -38306,7 +38280,6 @@ hillman:28
 hin:28
 hitchens:28
 hob:28
-hows:28
 hwan:28
 hyperactive:28
 hysterectomy:28
@@ -39686,7 +39659,6 @@ invigorating:27
 inwardly:27
 ise:27
 italic:27
-itll:27
 jac:27
 jarrod:27
 javed:27
@@ -39998,3 +39970,31 @@ colonisation:27
 commander's:27
 conduits:27
 conferencing:27
+contaminating:27
+convulsions:27
+coopers:27
+copernicus:27
+cornbread:27
+corso:27
+corwin:27
+costas:27
+cqc:27
+creamed:27
+creeped:27
+cronulla:27
+crowbar:27
+crowell:27
+crudely:27
+cuisines:27
+cytoplasmic:27
+dca:27
+deakin:27
+dedicates:27
+deleterious:27
+delft:27
+delineated:27
+demeanour:27
+depressants:27
+desiree:27
+detritus:27
+dillard:27

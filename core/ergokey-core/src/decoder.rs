@@ -17,7 +17,7 @@ const FLICK_LEN: f64 = 0.5;
 /// Heading weight on flick segments, and elsewhere.
 const W_FLICK: f64 = 0.6;
 const W_PLAIN: f64 = 0.6 * 0.25;
-/// A trace is longer than this many points only by being cut down first.
+/// Longest trace decoded; longer ones are refused (callers keep traces below this).
 pub const MAX_TRACE_POINTS: usize = 4096;
 
 #[derive(Debug, Clone, Copy)]

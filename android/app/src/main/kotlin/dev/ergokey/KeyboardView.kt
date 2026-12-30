@@ -64,7 +64,7 @@ class KeyboardView(
     private val chipTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFE8EAED.toInt() }
 
     /** Swiping words is allowed (off in password and no-learning fields). */
-    var strokesEnabled = true
+    var strokesEnabled = false
     private val maxSamples = 4000
 
     private var layer = "base"
@@ -213,7 +213,12 @@ class KeyboardView(
     }
 
     private fun add(p: Press, x: Double, y: Double, t: Long) {
-        if (p.xs.size >= maxSamples) return
+        if (p.xs.size >= maxSamples) {
+            // Keep the newest point as the last one, so the release position is never lost.
+            val n = p.xs.size - 1
+            p.xs[n] = x; p.ys[n] = y; p.ts[n] = t.toDouble()
+            return
+        }
         p.xs.add(x); p.ys.add(y); p.ts.add(t.toDouble())
     }
 
