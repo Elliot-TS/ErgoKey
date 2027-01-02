@@ -265,20 +265,26 @@ class MainActivity : Activity() {
 
     /** Which keyboard the voice action hands over to. ErgoKey does no dictation itself. */
     private fun voiceRow(): View {
-        val imm = getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
-        val others = imm.enabledInputMethodList.filter { it.packageName != packageName }
-        val names = listOf("Automatic") + others.map { it.loadLabel(packageManager).toString() }
-        val ids = listOf("") + others.map { it.id }
-        fun current() = names[ids.indexOf(Prefs.voiceIme(this)).coerceAtLeast(0)]
-        val row = ui.labels("Voice input", "The keyboard the voice key hands over to (nothing is recorded by ErgoKey): ${current()}")
+        val row = ui.labels("Voice input", "")
+        val sub = row.getChildAt(1) as? TextView ?: ui.text("", 13f, theme.textDim).also { row.addView(it) }
+        // Every installed keyboard but this one, read fresh each time: a keyboard turned on since is then offered.
+        fun choices(): Pair<List<String>, List<String>> {
+            val imm = getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+            val on = imm.enabledInputMethodList.map { it.id }.toSet()
+            val all = imm.inputMethodList.filter { it.packageName != packageName }
+            return (listOf("Automatic") + all.map { it.loadLabel(packageManager).toString() + if (it.id in on) "" else " (not turned on)" }) to (listOf("") + all.map { it.id })
+        }
+        fun refresh() {
+            val (names, ids) = choices()
+            sub.text = "The keyboard the voice key hands over to (nothing is recorded by ErgoKey): ${names[ids.indexOf(Prefs.voiceIme(this)).coerceAtLeast(0)]}"
+        }
+        refresh()
         row.isClickable = true
         row.setOnClickListener {
+            val (names, ids) = choices()
             android.app.AlertDialog.Builder(this)
                 .setTitle("Voice input")
-                .setItems(names.toTypedArray()) { _, i ->
-                    Prefs.setVoiceIme(this, ids[i])
-                    (row.getChildAt(1) as? TextView)?.text = "The keyboard the voice key hands over to (nothing is recorded by ErgoKey): ${current()}"
-                }
+                .setItems(names.toTypedArray()) { _, i -> Prefs.setVoiceIme(this, ids[i]); refresh() }
                 .show()
         }
         return row

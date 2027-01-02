@@ -439,10 +439,19 @@ class ErgoKeyService : InputMethodService() {
                 // fall through to the picker
             }
         }
-        val text = if (others.isEmpty()) "No other keyboard is turned on. Turn on a voice input in the system keyboard settings."
-        else "Choose your voice input. Pick it once in ErgoKey settings (Voice input) to make this one tap."
+        val off = imm.inputMethodList.filter { it.packageName != packageName && it !in others }
+        val text = when {
+            target != null -> "Could not switch to ${target.loadLabel(packageManager)}."
+            others.isEmpty() && off.isNotEmpty() -> "Turn on ${off.first().loadLabel(packageManager)} in the keyboard settings to use it for voice."
+            others.isEmpty() -> "No other keyboard is installed. Install a voice input and turn it on in the keyboard settings."
+            else -> "Choose your voice input. Pick it once in ErgoKey settings (Voice input) to make this one tap."
+        }
         android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_LONG).show()
-        if (others.isNotEmpty()) imm.showInputMethodPicker()
+        if (others.isNotEmpty()) {
+            imm.showInputMethodPicker()
+        } else if (off.isNotEmpty()) {
+            startActivity(android.content.Intent(android.provider.Settings.ACTION_INPUT_METHOD_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
     }
 
     /** The editor and keyboard commands a key can be set to. The editor itself acts; the keyboard reads nothing. */
