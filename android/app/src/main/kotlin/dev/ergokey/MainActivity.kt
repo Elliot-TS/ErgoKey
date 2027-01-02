@@ -215,6 +215,7 @@ class MainActivity : Activity() {
         card.addView(ui.toggle("A mark replaces a space", "e, space, then a mark gives e` side by side", Prefs.markEatsSpace(this)) { Prefs.setMarkEatsSpace(this, it) })
         card.addView(ui.toggle("Double space for a full stop", "Two spaces after a word give a full stop and a space", Prefs.doubleSpacePeriod(this)) { Prefs.setDoubleSpacePeriod(this, it) })
         card.addView(ui.toggle("Two spaces after a sentence", "Capitals, swiped words and double space follow the two-space convention", Prefs.twoSpaces(this)) { Prefs.setTwoSpaces(this, it) })
+        card.addView(voiceRow(), ui.lp(top = 8, bottom = 4))
         card.addView(ui.toggle("Learn words you correct", "Swipe a word, delete it, then type a different one: the keyboard offers to keep it in your personal dictionary", Prefs.learnWords(this)) { Prefs.setLearnWords(this, it) })
         card.addView(ui.toggle("Capital letters", "Start sentences and names with a capital where the field asks for it", Prefs.autoCapitalise(this)) { Prefs.setAutoCapitalise(this, it) })
         card.addView(ui.toggle("Haptic feedback", "Also needs Android touch feedback on", Prefs.haptics(this)) { Prefs.setHaptics(this, it) })
@@ -260,6 +261,33 @@ class MainActivity : Activity() {
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
         })
         return card
+    }
+
+    /** Which keyboard the voice action hands over to. ErgoKey does no dictation itself. */
+    private fun voiceRow(): View {
+        val row = ui.labels("Voice input", "")
+        val sub = row.getChildAt(1) as? TextView ?: ui.text("", 13f, theme.textDim).also { row.addView(it) }
+        // Every installed keyboard but this one, read fresh each time: a keyboard turned on since is then offered.
+        fun choices(): Pair<List<String>, List<String>> {
+            val imm = getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+            val on = imm.enabledInputMethodList.map { it.id }.toSet()
+            val all = imm.inputMethodList.filter { it.packageName != packageName }
+            return (listOf("Automatic") + all.map { it.loadLabel(packageManager).toString() + if (it.id in on) "" else " (not turned on)" }) to (listOf("") + all.map { it.id })
+        }
+        fun refresh() {
+            val (names, ids) = choices()
+            sub.text = "The keyboard the voice key hands over to (nothing is recorded by ErgoKey): ${names[ids.indexOf(Prefs.voiceIme(this)).coerceAtLeast(0)]}"
+        }
+        refresh()
+        row.isClickable = true
+        row.setOnClickListener {
+            val (names, ids) = choices()
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Voice input")
+                .setItems(names.toTypedArray()) { _, i -> Prefs.setVoiceIme(this, ids[i]); refresh() }
+                .show()
+        }
+        return row
     }
 
     private fun aboutCard(): View {
