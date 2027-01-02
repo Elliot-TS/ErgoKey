@@ -96,17 +96,20 @@ android {
     }
     signingConfigs {
         if (keyProps.containsKey("storeFile")) create("release") {
-            storeFile = rootProject.file(keyProps.getProperty("storeFile"))
-            storePassword = keyProps.getProperty("storePassword")
-            keyAlias = keyProps.getProperty("keyAlias")
-            keyPassword = keyProps.getProperty("keyPassword")
+            fun need(name: String) = keyProps.getProperty(name) ?: throw GradleException("keystore.properties is missing $name")
+            storeFile = rootProject.file(need("storeFile")) // a relative path is taken from the android/ folder
+            storePassword = need("storePassword")
+            keyAlias = need("keyAlias")
+            keyPassword = need("keyPassword")
         }
     }
     buildTypes {
         release {
             // Not minified: the core is called through JNA, which finds its classes by name.
             isMinifyEnabled = false
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            val key = signingConfigs.findByName("release")
+            if (key == null) logger.warn("ErgoKey: no android/keystore.properties, so the release is signed with the DEBUG key (see docs/releasing.md).")
+            signingConfig = key ?: signingConfigs.getByName("debug")
         }
     }
 

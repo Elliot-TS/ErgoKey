@@ -41,7 +41,7 @@ when asked. On the phone, turn ErgoKey on under Settings → System → Keyboard
 
 1. `cd core && cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace`
 2. Build and run on the emulator: type with swipe and taps, open every settings screen.
-3. Update check: install the previous release, type a word into the personal dictionary, change a setting, install the new
+3. Update check (on the emulator or a spare phone, never a phone someone relies on): install the previous release, type a word into the personal dictionary, change a setting, install the new
    APK with `adb install -r` (not uninstall), and confirm the setting and the dictionary word are still there. App data is
    kept by `-r`; the package name and signing key must be the same.
 4. Bump the versions, commit, tag, build.
