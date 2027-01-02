@@ -52,7 +52,7 @@ The user's fit is a similarity transform from anchor frame to device frame:
 d = s · R(θ) · r + t
 ```
 
-with scale `s`, rotation `θ` (counter-clockwise) and offset `t`. It is stored as `(s, θ, t)` per hand. The rotation pivot shown in the UI (bottom-right corner, or keyboard centre) only changes how `t` is recomputed when the user drags; stored data does not depend on it.
+with scale `s`, rotation `θ` (counter-clockwise) and offset `t`. It is stored as `(s, θ, t)` per hand. With two fingers the UI turns and scales about the keyboard point under the middle of the fingers, so both stay locked to the keyboard; that only changes how `t` is recomputed, stored data does not depend on it.
 
 Consequences:
 

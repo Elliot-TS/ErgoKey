@@ -6,6 +6,7 @@ pub mod decoder;
 pub mod gesture;
 pub mod layout;
 pub mod lexicon;
+pub mod package;
 pub mod transform;
 
 /// Crate version, for diagnostics in the shells.

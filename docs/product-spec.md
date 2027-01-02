@@ -8,7 +8,7 @@ A system keyboard for fast, comfortable one-thumb typing on a curved key grid, w
 
 **Out of scope for v1** (see [roadmap](roadmap.md) for later):
 - In-app layout editor, character mapping editor, shape editing. Layouts and mappings come from the designer artifact, imported as JSON.
-- On-device learning of the user's typing style.
+- On-device learning of the user's typing style (frequencies, next words). Only the personal dictionary of words taught by hand or by correcting a swipe exists (decision 0011).
 - Context language model, emoji, clipboard, voice, themes beyond light/dark/system, languages other than English.
 - Cloud anything. The app requests no network permission in v1.
 
@@ -32,7 +32,7 @@ Goal: from install to typing with no dead ends.
 
 If the user quits mid-way, reopening the app resumes at the first incomplete step. Each step says what is wrong in plain words if detection fails (e.g. "ErgoKey is installed but not turned on").
 
-**Privacy notice.** Android warns that any keyboard can see what is typed. Our screen states plainly: no network access, nothing is stored or sent. Password fields never get suggestions or swipe learning.
+**Privacy notice.** Android warns that any keyboard can see what is typed. Our screen states plainly: no network access, nothing is sent, and the only thing stored is your personal dictionary. Password fields never get suggestions or swipe learning.
 
 ## 4. Settings screen
 
@@ -52,7 +52,7 @@ Top to bottom:
    | Haptic feedback | On / Off | On |
    | Auto-space after a swiped word | On / Off | On |
    | Auto-capitalise | On / Off | On |
-   | Word suggestions (5 chips) | On / Off | On |
+| Hold time on space for the menu fan | 300 to 800 ms | 380 ms |
 
 4. **Adjust fit** button → fit screen (§5).
 5. **Layouts** button → layout management (§6).
@@ -76,8 +76,9 @@ One slider drives three values that the research found interact. Defaults come f
 
 Full-screen view that draws the keyboard in the app (not the real IME) so it can be dragged.
 
-- **Scale** (pinch or slider), **position** (drag), **rotation** (twist or slider).
-- Rotation pivots on the **bottom-right corner** by default (the layout's anchor). A toggle rotates about the **keyboard centre** instead; this only changes how the offset is recomputed, not what is stored.
+- **Scale** (pinch), **position** (drag), **rotation** (twist). v1 has no sliders.
+- A dashed box around the keyboard has corner handles (drag to resize about the opposite corner) and a round handle above it (drag to turn about the centre).
+- Two fingers resize and turn the keyboard about the point under the middle of the fingers, and follow it as the fingers move, so both fingers stay on the same points of the keyboard (as on a map). Only `(scale, rotation, offset)` is stored.
 - Live preview of key size in real millimetres; sanity limits prevent keys leaving the screen or shrinking below a usable size.
 - **Reset** and **Done**.
 - Stored **per hand** (right and left have separate fits), because mirroring a right-hand fit does not suit the other thumb. Later, possibly per orientation.
@@ -89,12 +90,13 @@ The layout file is never modified; fit lives in settings. Maths: [architecture �
 ## 6. Layouts
 
 - **Bundled presets** (read-only): QWERTY, 12-key dart.
-- **Saved layouts:** the list shows name and picture. Actions: select, rename, duplicate, delete, export JSON. Presets cannot be edited or deleted; "duplicate" makes an editable-name copy.
+- **Library:** keyboards are grouped as *Presets*, *Mine* (copies) and *Imported*, each with a small picture of its shape and a search box for when the list is long. Choosing a keyboard is one step; choosing a *mapping* for it (what the keys type) is a second step. Actions: select, rename, duplicate, delete, export. Presets cannot be edited or deleted; "duplicate" makes a copy that can be renamed. Data model: decision 0009.
 - **Import** from a `thumb-keyboard` v1 JSON file (file picker) or pasted text. Import **validates before saving** and shows a plain report:
   - **Errors (refuse):** malformed JSON, wrong format/version, missing fields, duplicate or overlapping keys, unknown action names, key centres outside the allowed area.
   - **Warnings (allow, flag):** two dart directions on a key less than 30° apart, keys partly off a typical screen, no space or backspace reachable, letters of the alphabet unreachable.
 - The active layout and the saved list persist across restarts.
-- Switching layout keeps the user's fit settings.
+- The **fit belongs to the keyboard and the hand**: each keyboard remembers its own fit. Switching only the mapping keeps the fit. Other settings are app-wide.
+- A **character mapping editor** (roadmap M8) changes what keys do, never where they are. Tap a key to change its tap, flick toward a dart to change that dart, hold a key to set its long press. Each opens a small dialog for that one thing: type text, do an action (backspace, shift, cursor keys, menu, a page switch) or nothing. Holding a key does its long press instead of the tap; a space key's default long press opens the menu.
 
 ## 7. Tutorial and practice
 
@@ -114,9 +116,10 @@ Skippable; reachable from settings. For QWERTY: tap and swipe. For dart layouts:
 
 ### Swipe typing
 - Decoder: **Direction match** for every layout, regular or dart (see [architecture §6](architecture.md#6-decoder)). Lexicon: 40k English words.
-- The best word plus a space is typed; five alternative chips replace it when tapped.
-- Backspace right after a swiped word deletes the word. Holding backspace for 350 ms offers up to four alternatives.
+- The best word plus a space is typed. Nothing is drawn above the keyboard ([decision 0010](decisions/0010-nothing-above-the-keyboard-fans-instead.md)): the swipe is typed at once. If it is the wrong word, hold a space key: a fan of up to four words opens away from the thumb (move toward another, or out and sideways for its capitalised or upper-case form), with Fit and Settings.
+- Backspace right after a swiped word deletes the word. Holding backspace deletes the last word, swiped or typed (a key's long press can be changed, see the mapping editor).
 - Swiping is off in password and number fields.
+- **Personal dictionary** ([decision 0011](decisions/0011-a-personal-dictionary-stays-on-the-phone.md)). Swipe a word, delete it, then type a different word by taps that is in neither the word list nor the dictionary: the word is kept and a small bubble at the top of the keyboard says so for five seconds; tapping the bubble removes the word again. The letters being typed are held in memory only and the idea is dropped after 30 seconds or on anything but typing. Learning is off in password, no-learning and unknown fields and can be turned off in Typing. The dictionary screen (Settings, About) lists the words and removes, adds or clears them.
 
 ### Field awareness
 The keyboard reads the field's input type: no suggestions or swipe in passwords, URL/email types may change the default key behaviour, number fields open the layout's numeric layer when it has one, otherwise the platform's numeric entry. Exact behaviours are tracked in the roadmap.

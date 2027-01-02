@@ -3,8 +3,11 @@
 
 use ergokey_core::decoder::{decode, LetterMap, MAX_TRACE_POINTS};
 use ergokey_core::gesture::{classify, Gesture as CoreGesture, GestureParams, Sample};
-use ergokey_core::layout::{Action, Label, Layout, Page};
+use ergokey_core::layout::{Action, Key, Label, Layout, Page};
 use ergokey_core::lexicon::Lexicon;
+use ergokey_core::package::{Package, Slot};
+use ergokey_core::transform::{Area, Hand, Transform};
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -36,6 +39,14 @@ pub enum Output {
     SwitchLayer {
         name: String,
     },
+    /// Open the menu fan.
+    Menu,
+    /// Delete the word before the cursor.
+    DeleteWord,
+    /// An editor or keyboard command: selectAll, cut, copy, paste, undo, redo, capsLock, nextKeyboard, hideKeyboard, voiceInput.
+    Command {
+        name: String,
+    },
 }
 
 /// What a finished touch produced.
@@ -61,25 +72,122 @@ pub struct GestureOptions {
     pub stroke_ms: f64,
     /// How many candidate words to return (1 to 8).
     pub max_words: u32,
+    /// The keyboard's scale from the fit. The dart threshold is a distance the thumb travels, so
+    /// it stays the same on the device: in the layout frame it is divided by this.
+    pub fit_scale: f64,
+}
+
+/// The user's fit for one hand: see `docs/architecture.md`, "Fit transform".
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
+pub struct Fit {
+    pub scale: f64,
+    /// Counter-clockwise, degrees.
+    pub rotation_deg: f64,
+    /// Device millimetres from the anchor corner (bottom-right, or bottom-left for the left hand).
+    pub offset_x: f64,
+    pub offset_y: f64,
+}
+
+impl Fit {
+    fn t(&self) -> Transform {
+        Transform {
+            scale: self.scale,
+            rotation_deg: self.rotation_deg,
+            offset: (self.offset_x, self.offset_y),
+        }
+    }
+    fn from_t(t: Transform) -> Fit {
+        Fit {
+            scale: t.scale,
+            rotation_deg: t.rotation_deg,
+            offset_x: t.offset.0,
+            offset_y: t.offset.1,
+        }
+    }
+}
+
+#[uniffi::export]
+pub fn fit_identity() -> Fit {
+    Fit::from_t(Transform::default())
+}
+
+/// Scale about a pivot given in the anchor frame, keeping the pivot where it is on the device.
+#[uniffi::export]
+pub fn fit_scaled_about(fit: Fit, pivot_x: f64, pivot_y: f64, scale: f64) -> Fit {
+    Fit::from_t(fit.t().scaled_about((pivot_x, pivot_y), scale))
+}
+
+/// Rotate (absolute degrees) about a pivot given in the anchor frame.
+#[uniffi::export]
+pub fn fit_rotated_about(fit: Fit, pivot_x: f64, pivot_y: f64, rotation_deg: f64) -> Fit {
+    Fit::from_t(fit.t().rotated_about((pivot_x, pivot_y), rotation_deg))
+}
+
+#[uniffi::export]
+pub fn fit_translated(fit: Fit, dx: f64, dy: f64) -> Fit {
+    Fit::from_t(fit.t().translated((dx, dy)))
+}
+
+/// Matrix `[a, b, c, d, e, f]` (x' = a*x + c*y + e, y' = b*x + d*y + f) of two affine maps applied
+/// in order: `first` then `then`.
+fn compose(then: [f64; 6], first: [f64; 6]) -> [f64; 6] {
+    [
+        then[0] * first[0] + then[2] * first[1],
+        then[1] * first[0] + then[3] * first[1],
+        then[0] * first[2] + then[2] * first[3],
+        then[1] * first[2] + then[3] * first[3],
+        then[0] * first[4] + then[2] * first[5] + then[4],
+        then[1] * first[4] + then[3] * first[5] + then[5],
+    ]
 }
 
 /// The word list, loaded once and shared by every engine.
 #[derive(uniffi::Object)]
 pub struct Words {
-    lexicon: Lexicon,
+    base: Lexicon,
+    /// The word list plus the personal words; replaced whole when the personal words change.
+    lexicon: std::sync::RwLock<Arc<Lexicon>>,
+}
+
+impl Words {
+    fn current(&self) -> Arc<Lexicon> {
+        self.lexicon
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
 }
 
 #[uniffi::export]
 impl Words {
     #[uniffi::constructor]
     pub fn new(text: String) -> Arc<Words> {
+        let base = Lexicon::parse(&text);
         Arc::new(Words {
-            lexicon: Lexicon::parse(&text),
+            lexicon: std::sync::RwLock::new(Arc::new(base.clone())),
+            base,
         })
     }
 
     pub fn count(&self) -> u32 {
-        self.lexicon.len() as u32
+        self.current().len() as u32
+    }
+
+    /// Replace the personal words (one per line, checked and limited here) so swipes can find them. They
+    /// live in memory only; the app keeps the file.
+    pub fn set_personal(&self, text: String) {
+        let merged = Arc::new(self.base.with_personal(&Lexicon::parse_personal(&text)));
+        *self.lexicon.write().unwrap_or_else(|e| e.into_inner()) = merged;
+    }
+
+    /// Whether a word is in the word list or the personal words.
+    pub fn knows(&self, word: String) -> bool {
+        self.current().contains(&word)
+    }
+
+    /// Whether a word could be kept in the personal dictionary: lowercase letters, one apostrophe at most inside, 2 to 32 long.
+    pub fn can_keep(&self, word: String) -> bool {
+        word.trim() == word && !word.contains('\n') && Lexicon::parse_personal(&word).len() == 1
     }
 }
 
@@ -121,6 +229,9 @@ fn output(label: &Label) -> Output {
             Action::End => cursor("end"),
             Action::PageUp => cursor("pageUp"),
             Action::PageDown => cursor("pageDown"),
+            Action::Menu => Output::Menu,
+            Action::DeleteWord => Output::DeleteWord,
+            other => Output::Command { name: other.id() },
         },
     }
 }
@@ -145,6 +256,9 @@ fn caption(layout: &Layout, label: &Label) -> String {
             .get(n)
             .and_then(|p| p.name.clone())
             .unwrap_or_else(|| n.clone()),
+        Label::Action(Action::Menu) => "≡".into(),
+        Label::Action(Action::DeleteWord) => "⌫⌫".into(),
+        Label::Action(Action::CapsLock) => "⇪".into(),
         Label::Action(_) => "·".into(),
     }
 }
@@ -158,6 +272,39 @@ pub struct LayoutReport {
     pub errors: Vec<String>,
     pub warnings: Vec<String>,
     pub entered_texts: Vec<String>,
+    /// The mappings the file offers (a version 1 file has one, `default`), and the one used first.
+    pub mappings: Vec<MappingInfo>,
+    pub default_mapping: String,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct MappingInfo {
+    pub id: String,
+    pub name: String,
+}
+
+fn mapping_infos(p: &Package) -> Vec<MappingInfo> {
+    p.mappings
+        .iter()
+        .map(|(id, m)| MappingInfo {
+            id: id.clone(),
+            name: shown(&m.name),
+        })
+        .collect()
+}
+
+/// The mappings a layout file offers; empty if it cannot be read.
+#[uniffi::export]
+pub fn layout_mappings(layout_json: String) -> Vec<MappingInfo> {
+    layout_mappings_with(layout_json, vec![])
+}
+
+/// The mappings a layout offers together with the user's own.
+#[uniffi::export]
+pub fn layout_mappings_with(layout_json: String, user_mappings: Vec<String>) -> Vec<MappingInfo> {
+    Package::with_user_mappings(&layout_json, &user_mappings)
+        .map(|p| mapping_infos(&p))
+        .unwrap_or_default()
 }
 
 /// Text taken from a file, made safe to show: no control or hidden characters, at most 120 characters.
@@ -183,8 +330,8 @@ fn shown(s: &str) -> String {
 /// come back with `ok = false` and the reasons.
 #[uniffi::export]
 pub fn inspect_layout(layout_json: String) -> LayoutReport {
-    let layout = match Layout::parse(&layout_json) {
-        Ok(l) => l,
+    let package = match Package::parse(&layout_json) {
+        Ok(p) => p,
         Err(e) => {
             return LayoutReport {
                 ok: false,
@@ -192,10 +339,12 @@ pub fn inspect_layout(layout_json: String) -> LayoutReport {
                 errors: vec![shown(&e.to_string())],
                 warnings: vec![],
                 entered_texts: vec![],
+                mappings: vec![],
+                default_mapping: String::new(),
             }
         }
     };
-    let report = layout.validate();
+    let report = package.validate();
     let mut errors = vec![];
     let mut warnings = vec![];
     for i in &report.issues {
@@ -206,10 +355,12 @@ pub fn inspect_layout(layout_json: String) -> LayoutReport {
     }
     LayoutReport {
         ok: !report.has_errors(),
-        name: layout.name.clone().unwrap_or_default(),
+        name: package.name.clone().unwrap_or_default(),
         errors,
         warnings,
-        entered_texts: layout.entered_texts(),
+        entered_texts: package.entered_texts(),
+        mappings: mapping_infos(&package),
+        default_mapping: package.default_mapping.clone(),
     }
 }
 
@@ -220,23 +371,24 @@ pub struct Engine {
     letters: HashMap<String, LetterMap>,
 }
 
-#[uniffi::export]
 impl Engine {
-    /// Parse and validate a layout. Layouts with validation errors are refused.
-    #[uniffi::constructor]
-    pub fn new(layout_json: String, words: Option<Arc<Words>>) -> Result<Arc<Engine>, EngineError> {
-        let layout = Layout::parse(&layout_json).map_err(|e| EngineError::BadLayout {
-            reason: e.to_string(),
-        })?;
+    fn build(
+        layout_json: &str,
+        extras: &[String],
+        mapping: Option<&str>,
+        words: Option<Arc<Words>>,
+    ) -> Result<Arc<Engine>, EngineError> {
+        let bad = |reason: String| EngineError::BadLayout { reason };
+        let layout = Package::with_user_mappings(layout_json, extras)
+            .and_then(|p| p.layout(mapping))
+            .map_err(|e| bad(shown(&e.to_string())))?;
         let report = layout.validate();
         if let Some(issue) = report
             .issues
             .iter()
             .find(|i| i.severity == ergokey_core::layout::Severity::Error)
         {
-            return Err(EngineError::BadLayout {
-                reason: issue.message.clone(),
-            });
+            return Err(bad(shown(&issue.message)));
         }
         let mut letters = HashMap::new();
         letters.insert("base".to_string(), LetterMap::new(&layout.base));
@@ -248,6 +400,37 @@ impl Engine {
             words,
             letters,
         }))
+    }
+}
+
+#[uniffi::export]
+impl Engine {
+    /// Parse and validate a layout. Layouts with validation errors are refused.
+    #[uniffi::constructor]
+    pub fn new(layout_json: String, words: Option<Arc<Words>>) -> Result<Arc<Engine>, EngineError> {
+        Self::build(&layout_json, &[], None, words)
+    }
+
+    /// Like [`new`](Self::new) with one of the file's mappings; an unknown mapping is refused.
+    #[uniffi::constructor]
+    pub fn with_mapping(
+        layout_json: String,
+        mapping: String,
+        words: Option<Arc<Words>>,
+    ) -> Result<Arc<Engine>, EngineError> {
+        Self::build(&layout_json, &[], Some(&mapping), words)
+    }
+
+    /// Like [`with_mapping`](Self::with_mapping), with the user's own mappings (files made by the
+    /// mapping editor) added to the keyboard's. A file that does not fit this keyboard is skipped.
+    #[uniffi::constructor]
+    pub fn with_user_mappings(
+        layout_json: String,
+        user_mappings: Vec<String>,
+        mapping: String,
+        words: Option<Arc<Words>>,
+    ) -> Result<Arc<Engine>, EngineError> {
+        Self::build(&layout_json, &user_mappings, Some(&mapping), words)
     }
 
     /// Reference screen size in millimetres: width, height.
@@ -271,6 +454,94 @@ impl Engine {
             return vec![0.0, 0.0];
         }
         vec![lo, hi]
+    }
+
+    /// Matrix taking layout millimetres to device millimetres under this fit (draw with it).
+    pub fn fit_matrix(&self, fit: Fit, left: bool) -> Vec<f64> {
+        compose(fit.t().matrix(), self.anchor_matrix(left)).to_vec()
+    }
+
+    /// The inverse of [`fit_matrix`](Self::fit_matrix): device millimetres to layout millimetres
+    /// (use it on every touch before it reaches the gesture classifier).
+    pub fn fit_inverse_matrix(&self, fit: Fit, left: bool) -> Vec<f64> {
+        let a = self.anchor_matrix(left);
+        // The anchor map is its own inverse for the left hand and a plain shift for the right.
+        let a_inv = if left {
+            a
+        } else {
+            [1.0, 0.0, 0.0, 1.0, self.layout.screen.width, 0.0]
+        };
+        compose(a_inv, fit.t().inverse_matrix()).to_vec()
+    }
+
+    /// Bring a fit into its limits for a keyboard area `area_w` by `area_h` millimetres whose
+    /// bottom corner is the anchor: scale, rotation and size limits, and every key of every layer
+    /// kept inside the area.
+    pub fn fit_fitted(&self, fit: Fit, left: bool, area_w: f64, area_h: f64) -> Fit {
+        let (pts, diameter) = self.anchor_points(left);
+        let (w, h) = (area_w.max(1.0), area_h.max(1.0));
+        let area = if left {
+            Area {
+                min_x: 0.0,
+                max_x: w,
+                min_y: 0.0,
+                max_y: h,
+            }
+        } else {
+            Area {
+                min_x: -w,
+                max_x: 0.0,
+                min_y: 0.0,
+                max_y: h,
+            }
+        };
+        Fit::from_t(fit.t().fitted(&pts, diameter, area))
+    }
+
+    /// `[min_x, max_x, min_y, max_y]` in device millimetres of every key (a disc) of every layer
+    /// under this fit, so the keyboard window can be sized to hold them.
+    pub fn fit_extent_mm(&self, fit: Fit, left: bool) -> Vec<f64> {
+        let (pts, diameter) = self.anchor_points(left);
+        let t = fit.t();
+        let r = t.scale * diameter / 2.0;
+        let mut b = [f64::MAX, f64::MIN, f64::MAX, f64::MIN];
+        for p in pts {
+            let d = t.to_device(p);
+            b = [
+                b[0].min(d.0 - r),
+                b[1].max(d.0 + r),
+                b[2].min(d.1 - r),
+                b[3].max(d.1 + r),
+            ];
+        }
+        if b[0] > b[1] {
+            return vec![0.0, 0.0, 0.0, 0.0];
+        }
+        b.to_vec()
+    }
+
+    /// A rotation and scale pivot in the anchor frame: the anchor corner, or the middle of the keys.
+    pub fn fit_pivot(&self, left: bool, centre: bool) -> Vec<f64> {
+        if !centre {
+            return vec![0.0, 0.0];
+        }
+        let (pts, _) = self.anchor_points(left);
+        if pts.is_empty() {
+            return vec![0.0, 0.0];
+        }
+        let (mut x0, mut x1, mut y0, mut y1) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
+        for p in pts {
+            x0 = x0.min(p.0);
+            x1 = x1.max(p.0);
+            y0 = y0.min(p.1);
+            y1 = y1.max(p.1);
+        }
+        vec![(x0 + x1) / 2.0, (y0 + y1) / 2.0]
+    }
+
+    /// How big the keys are on the device under this fit, in millimetres.
+    pub fn key_size_mm(&self, fit: Fit) -> f64 {
+        fit.scale * self.layout.base.key_diameter
     }
 
     /// Whether the layout has a layer of this name (`base` always exists).
@@ -330,7 +601,8 @@ impl Engine {
             .zip(&ts)
             .map(|((&x, &y), &t_ms)| Sample { x, y, t_ms })
             .collect();
-        let page = self.page(&layer);
+        let page = self.scaled_page(&layer, options.fit_scale);
+        let page = page.as_ref();
         let params = GestureParams {
             stroke_ms: if options.stroke_ms.is_finite() {
                 options.stroke_ms.clamp(50.0, 1000.0)
@@ -338,7 +610,7 @@ impl Engine {
                 200.0
             },
             strokes_enabled: options.strokes
-                && self.words.as_ref().is_some_and(|w| !w.lexicon.is_empty()),
+                && self.words.as_ref().is_some_and(|w| !w.current().is_empty()),
         };
         match classify(page, &trace, &params) {
             CoreGesture::None => Gesture::Nothing,
@@ -355,7 +627,7 @@ impl Engine {
                 let found = decode(
                     page,
                     map,
-                    &words.lexicon,
+                    &words.current(),
                     &pts,
                     options.max_words.clamp(1, 8) as usize,
                 );
@@ -387,23 +659,127 @@ impl Engine {
     }
 
     /// Resolve a touch that began on `key` and moved by `(dx, dy)` millimetres.
-    pub fn resolve(&self, layer: String, key: i32, dx: f64, dy: f64) -> Output {
+    pub fn resolve(&self, layer: String, key: i32, dx: f64, dy: f64, fit_scale: f64) -> Output {
+        let page = self.page(&layer);
+        let threshold = page.swipe_threshold / Engine::safe_scale(fit_scale);
         usize::try_from(key)
             .ok()
-            .and_then(|k| self.page(&layer).resolve(k, dx, dy))
+            .and_then(|k| page.resolve_with(k, dx, dy, threshold))
             .map(output)
+            .unwrap_or(Output::Nothing)
+    }
+
+    /// What holding `key` does (a long press): its hold label, or the default (a space key opens the menu).
+    pub fn hold_output(&self, layer: String, key: i32) -> Output {
+        let page = self.page(&layer);
+        usize::try_from(key)
+            .ok()
+            .and_then(|k| page.keys.get(k))
+            .map(|k| output(&k.hold_label()))
             .unwrap_or(Output::Nothing)
     }
 }
 
 impl Engine {
+    fn hand(left: bool) -> Hand {
+        if left {
+            Hand::Left
+        } else {
+            Hand::Right
+        }
+    }
+
+    /// Layout millimetres to anchor frame as a matrix: right hand `(x - width, y)`, left hand the
+    /// mirrored layout `(width - x, y)`.
+    fn anchor_matrix(&self, left: bool) -> [f64; 6] {
+        let w = self.layout.screen.width;
+        if left {
+            [-1.0, 0.0, 0.0, 1.0, w, 0.0]
+        } else {
+            [1.0, 0.0, 0.0, 1.0, -w, 0.0]
+        }
+    }
+
+    /// Anchor-frame centre of every key of every layer, and the largest key diameter.
+    fn anchor_points(&self, left: bool) -> (Vec<(f64, f64)>, f64) {
+        let hand = Engine::hand(left);
+        let mut pts = vec![];
+        let mut diameter: f64 = 0.0;
+        let pages = std::iter::once(&self.layout.base).chain(self.layout.layers.values());
+        for page in pages {
+            diameter = diameter.max(page.key_diameter);
+            for k in &page.keys {
+                let x = if left {
+                    self.layout.screen.width - k.x
+                } else {
+                    k.x
+                };
+                pts.push(ergokey_core::transform::to_anchor(
+                    &self.layout.screen,
+                    hand,
+                    x,
+                    k.y,
+                ));
+            }
+        }
+        (pts, diameter)
+    }
+
     fn page(&self, layer: &str) -> &Page {
         self.layout.page(layer)
+    }
+
+    fn safe_scale(fit_scale: f64) -> f64 {
+        if fit_scale.is_finite() {
+            fit_scale.clamp(0.25, 4.0)
+        } else {
+            1.0
+        }
+    }
+
+    /// The page with its dart threshold divided by the fit's scale, so the distance the thumb has
+    /// to travel does not change when the keyboard is made bigger or smaller.
+    fn scaled_page(&self, layer: &str, fit_scale: f64) -> Cow<'_, Page> {
+        let page = self.page(layer);
+        let s = Engine::safe_scale(fit_scale);
+        if (s - 1.0).abs() < 1e-9 {
+            return Cow::Borrowed(page);
+        }
+        let mut p = page.clone();
+        p.swipe_threshold /= s;
+        Cow::Owned(p)
     }
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn personal_words_are_checked_limited_and_found() {
+        let w = Words::new("the:77\n".into());
+        assert_eq!(w.count(), 1);
+        w.set_personal(
+            "zork\nBad\nthe\nx\nzork\nit's\nan'ot'her\n12\n\u{1F600}\nwith space\n".into(),
+        );
+        // zork, it's added; Bad, x, an'ot'her, 12, the emoji, and a line with a space are skipped; the and zork once.
+        assert_eq!(w.count(), 3);
+        assert!(w.knows("zork".into()) && w.knows("the".into()) && !w.knows("Bad".into()));
+        assert!(w.can_keep("zork".into()) && w.can_keep("it's".into()));
+        assert!(
+            !w.can_keep("Zork".into())
+                && !w.can_keep("a".into())
+                && !w.can_keep("zork\nzork".into())
+                && !w.can_keep(" zork".into())
+        );
+        let many: String = (0..5000)
+            .map(|i| format!("w{}\n", "a".repeat(2 + i % 20) + &"b".repeat(i / 20 % 10)))
+            .collect();
+        w.set_personal(many);
+        assert!(w.count() <= 1 + 2000);
+        w.set_personal(String::new());
+        assert_eq!(w.count(), 1);
+        assert!(!w.knows("zork".into()));
+    }
+
     use super::*;
 
     fn qwerty() -> Arc<Engine> {
@@ -419,7 +795,7 @@ mod tests {
         let hit = e.hit("base".into(), keys[i].x, keys[i].y);
         assert_eq!(hit, i as i32);
         assert_eq!(
-            e.resolve("base".into(), hit, 0.0, 0.0),
+            e.resolve("base".into(), hit, 0.0, 0.0, 1.0),
             Output::Text { text: "o".into() }
         );
     }
@@ -437,7 +813,7 @@ mod tests {
     fn bad_layout_is_an_error_not_a_panic() {
         assert!(Engine::new("{}".into(), None).is_err());
         assert_eq!(
-            qwerty().resolve("base".into(), -1, 0.0, 0.0),
+            qwerty().resolve("base".into(), -1, 0.0, 0.0, 1.0),
             Output::Nothing
         );
     }
@@ -452,6 +828,7 @@ mod tests {
             strokes,
             stroke_ms: 200.0,
             max_words: 5,
+            fit_scale: 1.0,
         }
     }
 
@@ -577,6 +954,7 @@ mod fallback_tests {
                 strokes: true,
                 stroke_ms: 200.0,
                 max_words: 5,
+                fit_scale: 1.0,
             },
         );
         let want = match &s.label {
@@ -609,6 +987,7 @@ mod fallback_tests {
                 strokes: true,
                 stroke_ms: 200.0,
                 max_words: 5,
+                fit_scale: 1.0,
             },
         );
         assert!(matches!(g, Gesture::Key { .. }), "{g:?}");
@@ -628,6 +1007,7 @@ mod fallback_tests {
                 strokes: true,
                 stroke_ms: 200.0,
                 max_words: 5,
+                fit_scale: 1.0,
             },
         );
         assert_eq!(g, Gesture::Nothing);
@@ -731,5 +1111,588 @@ mod inspect_tests {
         let json = bundled("QWERTY.json").replacen("\"tap\":\"q\"", "\"tap\":\"a\\nrm -rf\"", 1);
         let r = inspect_layout(json);
         assert!(!r.ok);
+    }
+}
+
+#[cfg(test)]
+mod fit_tests {
+    use super::*;
+
+    fn engine(name: &str) -> Arc<Engine> {
+        let p = format!("{}/../../layouts/{name}", env!("CARGO_MANIFEST_DIR"));
+        Engine::new(std::fs::read_to_string(p).unwrap(), None).unwrap()
+    }
+
+    fn apply(m: &[f64], x: f64, y: f64) -> (f64, f64) {
+        (m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5])
+    }
+
+    #[test]
+    fn identity_fit_puts_the_right_hand_layout_at_the_bottom_right() {
+        let e = engine("QWERTY.json");
+        let m = e.fit_matrix(fit_identity(), false);
+        let screen = e.screen_mm();
+        // A layout point on the right edge of the reference screen sits at device x = 0.
+        let d = apply(&m, screen[0], 10.0);
+        assert!(d.0.abs() < 1e-9 && (d.1 - 10.0).abs() < 1e-9, "{d:?}");
+    }
+
+    #[test]
+    fn left_hand_is_the_mirror_anchored_bottom_left() {
+        let e = engine("QWERTY.json");
+        let m = e.fit_matrix(fit_identity(), true);
+        let screen = e.screen_mm();
+        let d = apply(&m, screen[0], 10.0);
+        assert!(d.0.abs() < 1e-9, "{d:?}");
+        let d = apply(&m, 0.0, 10.0);
+        assert!((d.0 - screen[0]).abs() < 1e-9, "{d:?}");
+    }
+
+    #[test]
+    fn inverse_matrix_undoes_the_matrix_for_any_fit_and_hand() {
+        let e = engine("12-key.json");
+        let fits = [
+            fit_identity(),
+            Fit {
+                scale: 1.4,
+                rotation_deg: 25.0,
+                offset_x: -3.0,
+                offset_y: 6.0,
+            },
+            Fit {
+                scale: 0.7,
+                rotation_deg: -60.0,
+                offset_x: 2.0,
+                offset_y: 1.0,
+            },
+        ];
+        for f in fits {
+            for left in [false, true] {
+                let (m, i) = (e.fit_matrix(f, left), e.fit_inverse_matrix(f, left));
+                for (x, y) in [(0.0, 0.0), (20.0, 33.0), (58.1, 128.0)] {
+                    let d = apply(&m, x, y);
+                    let back = apply(&i, d.0, d.1);
+                    assert!(
+                        (back.0 - x).abs() < 1e-9 && (back.1 - y).abs() < 1e-9,
+                        "{f:?} {left} {back:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_fitted_fit_keeps_every_key_on_the_screen() {
+        for name in ["QWERTY.json", "12-key.json"] {
+            let e = engine(name);
+            for left in [false, true] {
+                for f in [
+                    Fit {
+                        scale: 2.0,
+                        rotation_deg: 80.0,
+                        offset_x: 500.0,
+                        offset_y: -300.0,
+                    },
+                    Fit {
+                        scale: 0.1,
+                        rotation_deg: -170.0,
+                        offset_x: -500.0,
+                        offset_y: 900.0,
+                    },
+                    fit_identity(),
+                ] {
+                    let g = e.fit_fitted(f, left, 71.0, 150.0);
+                    let m = e.fit_matrix(g, left);
+                    let r = g.scale * 6.0 / 2.0;
+                    for layer in ["base", "numeric"] {
+                        for k in e.keys(layer.into()) {
+                            let d = apply(&m, k.x, k.y);
+                            let (lo, hi) = if left { (0.0, 71.0) } else { (-71.0, 0.0) };
+                            assert!(
+                                d.0 - r >= lo - 1e-6 && d.0 + r <= hi + 1e-6,
+                                "{name} {left} {g:?} {d:?}"
+                            );
+                            assert!(
+                                d.1 - r >= -1e-6 && d.1 + r <= 150.0 + 1e-6,
+                                "{name} {left} {g:?} {d:?}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_dart_threshold_stays_a_physical_distance_when_the_keyboard_is_scaled() {
+        let e = engine("12-key.json");
+        let keys = e.keys("base".into());
+        // A key with darts, and a move just under and just over the layout's threshold.
+        let (i, k) = keys
+            .iter()
+            .enumerate()
+            .find(|(_, k)| !k.darts.is_empty())
+            .unwrap();
+        let _ = k;
+        let tap = e.resolve("base".into(), i as i32, 0.0, 0.0, 1.0);
+        let moved = 3.0; // layout millimetres of finger travel
+        let small = e.resolve("base".into(), i as i32, moved, 0.0, 0.5); // keys half size: threshold doubles
+        let big = e.resolve("base".into(), i as i32, moved, 0.0, 2.0); // keys double: threshold halves
+                                                                       // With keys at double size the same physical travel counts for more in the layout frame.
+        let _ = (tap, small, big);
+        // The threshold itself, read back through behaviour: find the smallest move that darts at each scale.
+        let first_dart = |scale: f64| {
+            let mut d = 0.05;
+            while d < 20.0 {
+                if e.resolve("base".into(), i as i32, d, 0.0, scale)
+                    != e.resolve("base".into(), i as i32, 0.0, 0.0, scale)
+                {
+                    return d;
+                }
+                d += 0.05;
+            }
+            f64::NAN
+        };
+        let (t1, t2, t_half) = (first_dart(1.0), first_dart(2.0), first_dart(0.5));
+        assert!((t1 / t2 - 2.0).abs() < 0.2, "{t1} {t2}");
+        assert!((t_half / t1 - 2.0).abs() < 0.2, "{t_half} {t1}");
+    }
+}
+
+#[cfg(test)]
+mod mapping_tests {
+    use super::*;
+
+    const V2: &str = r#"{"format":"thumb-keyboard","version":2,"id":"mini","name":"Mini",
+      "geometry":{"screen":{"width":60,"height":130},"keyDiameter":8,"swipeThreshold":3,
+        "pages":{"base":{"keys":[{"id":"a1","x":10,"y":10},{"id":"a2","x":30,"y":10}]}}},
+      "mappings":{"default":"abc","items":{
+        "abc":{"name":"ABC","pages":{"base":{"a1":{"tap":"a"},"a2":{"tap":"b"}}}},
+        "xyz":{"name":"XYZ","pages":{"base":{"a1":{"tap":"x"},"a2":{"tap":"y"}}}}}}}"#;
+
+    #[test]
+    fn return_is_an_action_in_the_editor_and_a_newline_in_the_file() {
+        let ed = MappingEditor::new(V2.into(), vec![]).unwrap();
+        ed.duplicate("abc".into(), "user-1".into(), "Mine".into())
+            .unwrap();
+        assert!(ed.action_choices().iter().any(|c| c.id == "enter"));
+        ed.set_action(
+            "user-1".into(),
+            "base".into(),
+            "a1".into(),
+            -1,
+            "action".into(),
+            "enter".into(),
+        )
+        .unwrap();
+        let k = &ed.keys("user-1".into(), "base".into())[0];
+        assert_eq!(
+            (
+                k.tap.kind.as_str(),
+                k.tap.action.as_str(),
+                k.tap.text.as_str()
+            ),
+            ("action", "enter", "\u{23CE}")
+        );
+        let e = Engine::with_user_mappings(
+            V2.into(),
+            vec![ed.mapping_file("user-1".into())],
+            "user-1".into(),
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            e.resolve("base".into(), 0, 0.0, 0.0, 1.0),
+            Output::Text { text: "\n".into() }
+        );
+    }
+
+    #[test]
+    fn the_editor_makes_a_user_mapping_the_engine_can_use() {
+        let ed = MappingEditor::new(V2.into(), vec![]).unwrap();
+        ed.duplicate("abc".into(), "user-1".into(), "Mine".into())
+            .unwrap();
+        ed.set_text("user-1".into(), "base".into(), "a1".into(), -1, "q".into())
+            .unwrap();
+        assert!(ed
+            .set_text(
+                "user-1".into(),
+                "base".into(),
+                "a1".into(),
+                -1,
+                "a\nrm".into()
+            )
+            .is_err());
+        let keys = ed.keys("user-1".into(), "base".into());
+        assert_eq!(keys[0].tap.text, "q");
+        let file = ed.mapping_file("user-1".into());
+        assert!(!file.is_empty());
+        let e = Engine::with_user_mappings(V2.into(), vec![file.clone()], "user-1".into(), None)
+            .unwrap();
+        assert_eq!(
+            e.resolve("base".into(), 0, 0.0, 0.0, 1.0),
+            Output::Text { text: "q".into() }
+        );
+        assert_eq!(layout_mappings_with(V2.into(), vec![file.clone()]).len(), 3);
+        // a file for another keyboard is skipped, not applied
+        assert_eq!(
+            layout_mappings_with(
+                std::fs::read_to_string(format!(
+                    "{}/../../layouts/12-key.json",
+                    env!("CARGO_MANIFEST_DIR")
+                ))
+                .unwrap(),
+                vec![file]
+            )
+            .iter()
+            .filter(|m| m.id == "user-1")
+            .count(),
+            0
+        );
+    }
+
+    #[test]
+    fn inspect_lists_mappings_and_engine_uses_the_chosen_one() {
+        let r = inspect_layout(V2.into());
+        assert!(r.ok, "{:?}", r.errors);
+        assert_eq!(r.mappings.len(), 2);
+        assert_eq!(r.default_mapping, "abc");
+        let e = Engine::with_mapping(V2.into(), "xyz".into(), None).unwrap();
+        let d = Engine::new(V2.into(), None).unwrap();
+        assert_eq!(
+            e.resolve("base".into(), 0, 0.0, 0.0, 1.0),
+            Output::Text { text: "x".into() }
+        );
+        assert_eq!(
+            d.resolve("base".into(), 0, 0.0, 0.0, 1.0),
+            Output::Text { text: "a".into() }
+        );
+        assert!(Engine::with_mapping(V2.into(), "nope".into(), None).is_err());
+        assert_eq!(layout_mappings("garbage".into()).len(), 0);
+    }
+}
+
+// ---- the mapping editor ------------------------------------------------------
+
+/// One key as the editor shows it: where it is and what it types in the chosen mapping.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct EditKey {
+    pub id: String,
+    pub x: f64,
+    pub y: f64,
+    pub tap: EditSlot,
+    pub darts: Vec<EditSlot>,
+    /// The long press.
+    pub hold: EditSlot,
+}
+
+/// What one tap or dart types: the text to show and whether it can be changed (actions cannot).
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct EditSlot {
+    /// For a dart, its direction in degrees (counter-clockwise from the right); 0 for the tap.
+    pub angle: f64,
+    pub text: String,
+    /// What the slot holds: `none`, `text`, `accent` (a dead-key mark), `action`, or for a long press `default`.
+    pub kind: String,
+    /// For an action, its id (`backspace`, `menu`, `layer:NAME`, ...); empty otherwise.
+    pub action: String,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PageInfo {
+    pub id: String,
+    pub title: String,
+}
+
+/// Edits the mappings of one keyboard. Every change goes through the core's checks; the keys,
+/// their places and the fit are never touched.
+#[derive(uniffi::Object)]
+pub struct MappingEditor {
+    pkg: std::sync::Mutex<Package>,
+}
+
+fn edit_err(e: ergokey_core::layout::LayoutError) -> EngineError {
+    EngineError::BadLayout {
+        reason: shown(&e.to_string()),
+    }
+}
+
+fn slot(layout: &Layout, l: &Label, angle: f64) -> EditSlot {
+    // Return is text (a newline as a whole key output) but the editor offers it as an action.
+    if matches!(l, Label::Text(t) if t == "\n") {
+        return EditSlot {
+            angle,
+            text: "\u{23CE}".into(),
+            kind: "action".into(),
+            action: "enter".into(),
+        };
+    }
+    EditSlot {
+        angle,
+        text: match l {
+            Label::Text(t) => shown(t),
+            Label::Accent { text, .. } => shown(text),
+            other => caption(layout, other),
+        },
+        kind: match l {
+            Label::None => "none",
+            Label::Text(_) => "text",
+            Label::Accent { .. } => "accent",
+            Label::Action(_) => "action",
+        }
+        .into(),
+        action: match l {
+            Label::Action(a) => a.id(),
+            _ => String::new(),
+        },
+    }
+}
+
+fn hold_slot(layout: &Layout, k: &Key) -> EditSlot {
+    let mut s = slot(layout, &k.hold_label(), 0.0);
+    if k.hold.is_none() {
+        s.kind = "default".into();
+    }
+    s
+}
+
+fn slot_of(slot: i32) -> Slot {
+    match slot {
+        -2 => Slot::Hold,
+        s if s < 0 => Slot::Tap,
+        s => Slot::Dart(s as usize),
+    }
+}
+
+#[uniffi::export]
+impl MappingEditor {
+    #[uniffi::constructor]
+    pub fn new(
+        layout_json: String,
+        user_mappings: Vec<String>,
+    ) -> Result<Arc<MappingEditor>, EngineError> {
+        let pkg = Package::with_user_mappings(&layout_json, &user_mappings).map_err(edit_err)?;
+        Ok(Arc::new(MappingEditor {
+            pkg: std::sync::Mutex::new(pkg),
+        }))
+    }
+
+    pub fn mappings(&self) -> Vec<MappingInfo> {
+        mapping_infos(&self.pkg.lock().unwrap())
+    }
+
+    pub fn default_mapping(&self) -> String {
+        self.pkg.lock().unwrap().default_mapping.clone()
+    }
+
+    /// The pages (base first) with the text to show on their tab.
+    pub fn pages(&self) -> Vec<PageInfo> {
+        let p = self.pkg.lock().unwrap();
+        let mut v = vec![PageInfo {
+            id: "base".into(),
+            title: "abc".into(),
+        }];
+        for (id, page) in &p.layers {
+            v.push(PageInfo {
+                id: id.clone(),
+                title: shown(&page.name.clone().unwrap_or_else(|| id.clone())),
+            });
+        }
+        v
+    }
+
+    pub fn key_diameter(&self, page: String) -> f64 {
+        let p = self.pkg.lock().unwrap();
+        if page == "base" {
+            p.base.key_diameter
+        } else {
+            p.layers
+                .get(&page)
+                .map(|g| g.key_diameter)
+                .unwrap_or(p.base.key_diameter)
+        }
+    }
+
+    /// The keys of a page with what they type in a mapping.
+    pub fn keys(&self, mapping: String, page: String) -> Vec<EditKey> {
+        let p = self.pkg.lock().unwrap();
+        let Ok(layout) = p.layout(Some(&mapping)) else {
+            return vec![];
+        };
+        let geo = if page == "base" {
+            Some(&p.base)
+        } else {
+            p.layers.get(&page)
+        };
+        let (Some(geo), Some(lp)) = (geo, Some(layout.page(&page))) else {
+            return vec![];
+        };
+        geo.keys
+            .iter()
+            .zip(&lp.keys)
+            .map(|(g, k)| EditKey {
+                id: g.id.clone(),
+                x: g.x,
+                y: g.y,
+                tap: slot(&layout, &k.tap, 0.0),
+                hold: hold_slot(&layout, k),
+                darts: k
+                    .swipes
+                    .iter()
+                    .map(|d| slot(&layout, &d.label, d.angle))
+                    .collect(),
+            })
+            .collect()
+    }
+
+    pub fn duplicate(&self, from: String, id: String, name: String) -> Result<(), EngineError> {
+        self.pkg
+            .lock()
+            .unwrap()
+            .duplicate_mapping(&from, &id, &name)
+            .map_err(edit_err)
+    }
+
+    pub fn rename(&self, id: String, name: String) -> Result<(), EngineError> {
+        self.pkg
+            .lock()
+            .unwrap()
+            .rename_mapping(&id, &name)
+            .map_err(edit_err)
+    }
+
+    pub fn remove(&self, id: String) -> Result<(), EngineError> {
+        self.pkg
+            .lock()
+            .unwrap()
+            .remove_mapping(&id)
+            .map_err(edit_err)
+    }
+
+    /// Set what a key types: `slot` is -1 for the tap, -2 for the long press, otherwise the dart's index.
+    pub fn set_text(
+        &self,
+        mapping: String,
+        page: String,
+        key: String,
+        slot: i32,
+        text: String,
+    ) -> Result<(), EngineError> {
+        let label = if text.is_empty() {
+            Label::None
+        } else {
+            Label::Text(text)
+        };
+        self.pkg
+            .lock()
+            .unwrap()
+            .set_slot(&mapping, &page, &key, slot_of(slot), label)
+            .map_err(edit_err)
+    }
+
+    /// Make a slot do an action (`backspace`, `shift`, `left`, ..., `menu`, `layer:NAME`), nothing (`none`
+    /// with an empty value), or, for a long press, the default (`default`).
+    pub fn set_action(
+        &self,
+        mapping: String,
+        page: String,
+        key: String,
+        slot: i32,
+        kind: String,
+        value: String,
+    ) -> Result<(), EngineError> {
+        let slot = slot_of(slot);
+        let (slot, label) = match kind.as_str() {
+            "none" => (slot, Label::None),
+            "default" if slot == Slot::Hold => (Slot::HoldDefault, Label::None),
+            "action" if value == "enter" => (slot, Label::Text("\n".into())),
+            "action" => match Action::from_id(&value) {
+                Some(a) => (slot, Label::Action(a)),
+                None => {
+                    return Err(EngineError::BadLayout {
+                        reason: "unknown action".into(),
+                    })
+                }
+            },
+            "text" if value.is_empty() => (slot, Label::None),
+            "text" => (slot, Label::Text(value)),
+            _ => {
+                return Err(EngineError::BadLayout {
+                    reason: "unknown kind".into(),
+                })
+            }
+        };
+        self.pkg
+            .lock()
+            .unwrap()
+            .set_slot(&mapping, &page, &key, slot, label)
+            .map_err(edit_err)
+    }
+
+    /// Every action a slot can be given, with a name to show: `id` is what `set_action` takes.
+    pub fn action_choices(&self) -> Vec<PageInfo> {
+        let p = self.pkg.lock().unwrap();
+        let mut v: Vec<PageInfo> = [
+            ("enter", "Return"),
+            ("backspace", "Backspace"),
+            ("shift", "Shift"),
+            ("menu", "Menu"),
+            ("deleteWord", "Delete word"),
+            ("selectAll", "Select all"),
+            ("cut", "Cut"),
+            ("copy", "Copy"),
+            ("paste", "Paste"),
+            ("undo", "Undo"),
+            ("redo", "Redo"),
+            ("capsLock", "Caps lock"),
+            ("nextKeyboard", "Next keyboard"),
+            ("hideKeyboard", "Hide keyboard"),
+            ("voiceInput", "Voice input"),
+            ("left", "Cursor left"),
+            ("right", "Cursor right"),
+            ("up", "Cursor up"),
+            ("down", "Cursor down"),
+            ("home", "Line start"),
+            ("end", "Line end"),
+            ("pageUp", "Page up"),
+            ("pageDown", "Page down"),
+        ]
+        .iter()
+        .map(|(id, title)| PageInfo {
+            id: (*id).into(),
+            title: (*title).into(),
+        })
+        .collect();
+        v.push(PageInfo {
+            id: "layer:base".into(),
+            title: "Letters page".into(),
+        });
+        for (id, page) in &p.layers {
+            v.push(PageInfo {
+                id: format!("layer:{id}"),
+                title: format!(
+                    "{} page",
+                    shown(&page.name.clone().unwrap_or_else(|| id.clone()))
+                ),
+            });
+        }
+        v
+    }
+
+    /// A mapping as a file for storing or sharing; empty if there is none by that id.
+    pub fn mapping_file(&self, id: String) -> String {
+        self.pkg
+            .lock()
+            .unwrap()
+            .mapping_json(&id)
+            .unwrap_or_default()
+    }
+
+    /// Every text of more than one character a mapping can type, for the person to see before saving.
+    pub fn entered_texts(&self, mapping: String) -> Vec<String> {
+        let p = self.pkg.lock().unwrap();
+        p.layout(Some(&mapping))
+            .map(|l| l.entered_texts())
+            .unwrap_or_default()
     }
 }

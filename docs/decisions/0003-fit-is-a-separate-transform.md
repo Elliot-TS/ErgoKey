@@ -4,7 +4,7 @@
 Users need scale, position and rotation to suit their thumb. Layout files are in millimetres, anchored bottom-right, and deliberately unscaled. Rotation changes dart angles.
 
 ## Decision
-Store the layout untouched and keep the fit as `(scale, rotation, offset)` in settings, per hand. Draw and hit-test in device frame. Inverse-transform touches into the layout frame before gesture classification and decoding. The UI pivot (corner or centre) is not stored.
+Store the layout untouched and keep the fit as `(scale, rotation, offset)` in settings, per hand. Draw and hit-test in device frame. Inverse-transform touches into the layout frame before gesture classification and decoding. The gesture's pivot is not stored: with two fingers the keyboard turns and scales about the point under the middle of the fingers, so both fingers stay on the same keyboard points.
 
 ## Consequences
 - Layouts stay shareable and reloadable; the decoder never knows about fit.
