@@ -1271,6 +1271,43 @@ mod mapping_tests {
         "xyz":{"name":"XYZ","pages":{"base":{"a1":{"tap":"x"},"a2":{"tap":"y"}}}}}}}"#;
 
     #[test]
+    fn return_is_an_action_in_the_editor_and_a_newline_in_the_file() {
+        let ed = MappingEditor::new(V2.into(), vec![]).unwrap();
+        ed.duplicate("abc".into(), "user-1".into(), "Mine".into())
+            .unwrap();
+        assert!(ed.action_choices().iter().any(|c| c.id == "enter"));
+        ed.set_action(
+            "user-1".into(),
+            "base".into(),
+            "a1".into(),
+            -1,
+            "action".into(),
+            "enter".into(),
+        )
+        .unwrap();
+        let k = &ed.keys("user-1".into(), "base".into())[0];
+        assert_eq!(
+            (
+                k.tap.kind.as_str(),
+                k.tap.action.as_str(),
+                k.tap.text.as_str()
+            ),
+            ("action", "enter", "\u{23CE}")
+        );
+        let e = Engine::with_user_mappings(
+            V2.into(),
+            vec![ed.mapping_file("user-1".into())],
+            "user-1".into(),
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            e.resolve("base".into(), 0, 0.0, 0.0, 1.0),
+            Output::Text { text: "\n".into() }
+        );
+    }
+
+    #[test]
     fn the_editor_makes_a_user_mapping_the_engine_can_use() {
         let ed = MappingEditor::new(V2.into(), vec![]).unwrap();
         ed.duplicate("abc".into(), "user-1".into(), "Mine".into())
@@ -1381,6 +1418,15 @@ fn edit_err(e: ergokey_core::layout::LayoutError) -> EngineError {
 }
 
 fn slot(layout: &Layout, l: &Label, angle: f64) -> EditSlot {
+    // Return is text (a newline as a whole key output) but the editor offers it as an action.
+    if matches!(l, Label::Text(t) if t == "\n") {
+        return EditSlot {
+            angle,
+            text: "\u{23CE}".into(),
+            kind: "action".into(),
+            action: "enter".into(),
+        };
+    }
     EditSlot {
         angle,
         text: match l {
@@ -1559,6 +1605,7 @@ impl MappingEditor {
         let (slot, label) = match kind.as_str() {
             "none" => (slot, Label::None),
             "default" if slot == Slot::Hold => (Slot::HoldDefault, Label::None),
+            "action" if value == "enter" => (slot, Label::Text("\n".into())),
             "action" => match Action::from_id(&value) {
                 Some(a) => (slot, Label::Action(a)),
                 None => {
@@ -1586,6 +1633,7 @@ impl MappingEditor {
     pub fn action_choices(&self) -> Vec<PageInfo> {
         let p = self.pkg.lock().unwrap();
         let mut v: Vec<PageInfo> = [
+            ("enter", "Return"),
             ("backspace", "Backspace"),
             ("shift", "Shift"),
             ("menu", "Menu"),
