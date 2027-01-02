@@ -1,37 +1,42 @@
-# Questions for the author of the swipe and arc-grid artifact
+# Questions for the author of the swipe and arc-grid artifacts
 
-This file is for the Claude instance that built the **arc-grid keyboard designer** and the **swipe-typing tester** artifacts. It explains enough about ErgoKey to answer without other context. Please answer in a Markdown file (or in the chat, and the owner will paste it back). Where you are not sure, say so rather than guess: a wrong number would end up in the app.
+This file is for the Claude instance that built the **arc-grid keyboard designer** and the **swipe-typing tester** artifacts. It is meant to be read on its own; the facts it needs are inlined. If an answer needs a file, attach it (the owner will paste it back into the ErgoKey repo). Where you are not sure, say so: a wrong number would end up in the app.
 
 ## What ErgoKey is
 
-An Android keyboard for one thumb (iOS later). Keys are round and sized in real millimetres. A key can have a **tap** and up to eight **darts** (short flicks in a direction), and words are typed by **swiping** across keys. The keyboard shapes (`thumb-keyboard` JSON, described in [research/arc-grid/07-keyboard-json.md](research/arc-grid/07-keyboard-json.md)) came from your designer. The app reads them, draws them at true size, decodes swipes with a direction-matching decoder (decision 0002), and lets the person edit **what keys type** (the "mapping") on the phone. The owner now wants to edit **where keys are** (the "layout" or shape) on the phone too, and to add tools to the mapping editor. Details of what exists are in `docs/product-spec.md`, `docs/data-formats.md` and `docs/decisions/0009-*.md`.
+An Android keyboard for one thumb (iOS later), with a platform-free Rust core. Keys are round and sized in real millimetres. A key has a **tap** and up to eight **darts** (short flicks in a direction); words are typed by **swiping** across keys, decoded by a direction-matching decoder. Its keyboard shapes come from your designer in the `thumb-keyboard` export (your doc 07: round keys with centres in mm, origin bottom-left, y up, positions kept as offsets from the bottom-right corner; dart angles counter-clockwise from +x). The app stores shape (**geometry**) and what keys type (**mapping**) separately, and already lets people edit the mapping on the phone (tap, darts and a long press per key). The app never records swipes (a decision: recordings come only from your tester). The owner now wants:
 
-## A. The layout (shape) editor
+1. a **layout (shape) editor** on the phone, and
+2. new tools in the mapping editor: life-size display, assigning characters by frequency, cycling characters, efficiency metrics (swipe travel distance per word, path ambiguity, a heatmap-based typing difficulty), and non-destructive "QWERTY-analogous" remaps such as Dvorak or Workman.
 
-1. **Is a keyboard shape free-form or parametric in the designer?** Files contain only key centres and dart angles ("It carries no arc data"). Does the designer keep arc parameters (ring centres, radii, angular steps, spacing) that a phone editor could load to keep keys on their arcs while editing? If yes, what is the minimal parameter set, and could you add it to the export as an optional `arcs` block that readers can ignore?
-2. **Which edits does the designer offer**, in the order people actually use them (move a key, shape a ring, change spacing, add or remove a key, change key size, set darts)? Which of them were hard to get right, and what went wrong for users?
-3. **Constraints you learned.** Minimum gap between keys (centre to centre, in multiples of the key diameter), the smallest and largest key diameter that felt usable, how far keys may sit from the bottom-right corner, and any rule about dart directions (minimum angle between two darts of one key, directions to avoid because the neighbour key is there). The app's hard limits today are: diameter 2 to 40 mm, positions within 500 mm, at most 8 darts; those are safety limits, not comfort limits.
-4. **Thumb reach.** Do you have a reach model (the region a right or left thumb reaches comfortably, given a screen width and how the phone is held)? A circle centre and radius, or a polygon, in millimetres from the bottom-right corner would be enough to draw a reach overlay in the editor.
-5. **Do you have an auto-layout or optimiser** (the docs mention "shaping and solving" and an "optimizer")? Is the algorithm and its cost function written down well enough to port to Rust, and is it licensed so that the repo may include it (the repo is GPL-3.0-or-later)? If so, please list the files or give the pseudo-code.
+Your own design file (doc 06, `screen [70,155]`, `settings` with `N, m, n, key, arcs[3]{u,v,r}, guess, wA, wC, p, warp, flex{skew,bunch,slide,far,mid,nudge}, pts, turn, off, labels{"i,j":{multi,c[7]}}, ease, freq, name`) shows that the designer is **parametric** and already has a character-frequency order (`freq`) and a per-slot ease ranking (`ease`). The app's word list is the 40,000 words left after taking the top 120,000 of `wordfreq` (CC BY-SA 4.0) and intersecting with Hunspell.
 
-## B. Character frequencies for "assign by frequency"
+## A. Layout editor
 
-6. **A frequency ranking of everything typed on a phone**: letters, space, digits, punctuation, shift (capitals), return/enter and **backspace**. The owner asked that backspace "be inserted at the appropriate position based on research". Do you have a table or a source (corpus, paper, measured sessions from your tester)? If not, what is your best-supported estimate of how many backspaces there are per hundred keystrokes when typing on a phone (and how that differs for swiping)?
-7. Which corpus would you use for English letter and word frequencies? (The app's word list is the top 40,000 words of `wordfreq`, CC BY-SA 4.0.) Are there other languages you tested or plan to?
+1. **Should the phone edit the parametric design or only the result?** Two options: (a) the app edits key positions and dart angles freely (simple, but keys leave their arcs as soon as they are moved), or (b) the app also reads and keeps your `settings` so the person can re-open a keyboard on its arcs, drag the boundary-arc handles (`pts`), change spacing (`skew`, `bunch`), remove keys (`off`), and have the keys re-solved. Which do you recommend for a phone, and why? Could `settings` travel inside the `thumb-keyboard` file as an optional block readers ignore?
+2. **Porting (b) needs the solver.** Docs 03 and 04 describe shaping, solving and the optimizer. Are they complete enough to port to Rust without reading your source? Please send the source of the solver (and optimizer if you recommend it) or a precise pseudo-code, **test vectors** (a few `settings` objects with the exact resulting `keys` to 0.01 mm, including flex offsets, removed keys and a 2-crossing ambiguity resolved by `guess`), and any edge cases you know break it (no crossing, tangent arcs, radius over 100 m).
+3. **Constraints you learned.** Minimum gap between keys (as a multiple of the key diameter), usable key diameters, rules for dart directions (smallest angle between two darts of one key; directions to avoid because a neighbour is there), how far keys may pass the screen edge. The app's hard limits are safety limits only: diameter 2 to 40 mm, at most 8 darts, positions within 500 mm.
+4. **Thumb reach.** Your docs assume a right thumb on a 70 x 155 mm reference screen. Do you have a reach model (a circle or polygon in mm from the bottom-right corner, and how it changes with screen width or for the left hand)? It would be drawn as an overlay in the editor.
+5. **What went wrong for people using the designer?** Which edits were hard to get right or easy to break, so the phone editor can avoid them?
 
-## C. Mapping efficiency metrics
+## B. Frequencies and ease (assign characters by frequency)
 
-The owner's idea: show, for a mapping on a shape, (a) the **average travel distance per word** when swiping, (b) how **ambiguous** word paths are (share of words whose path is too close to another word's, closer pairs weighing more), and (c) the **total difficulty of tap/flick typing** using a user-painted heatmap of key difficulty.
+6. What is the **default `freq` order** in your designer, and where does it come from (corpus, source, date)? Does it include space, digits, punctuation, shift (capitals), Enter and Backspace? The owner wants Backspace placed "at the appropriate position based on research". If you have no source, what is your best-supported estimate of backspaces per hundred keystrokes on a phone, for tapping and for swiping?
+7. How are **`ease`** rankings produced (by hand, or a default from reach)? Is there a default ease ordering for the 3 x 7 slots of a key and for positions on the grid that we could show as a starting heatmap?
 
-8. Did your tester or designer compute anything like (a) or (b)? Please give the exact definitions: path length between key centres or through the key edges, how a word's path is built for repeated letters and for letters on the same key, how many words and which frequency weighting, and what distance between two paths counts as "confusable". The app's decoder compares paths with direction-match distances; if your definition differs, we would like to know which one predicted real errors better.
-9. Any **published numbers** you trust to sanity-check (a) and (b) on QWERTY (for example the mean swipe length of an English word on a QWERTY keyboard in millimetres or in key widths)?
-10. For (c): is there a known difficulty scale for thumb reach (for example a Fitts'-law model with the thumb's pivot at the corner), which we could offer as a default heatmap instead of making people paint one from nothing?
+## C. Efficiency metrics
 
-## D. Recordings and checks still waiting on the owner (for your information)
+The owner's idea: for a mapping on a shape show (a) **average travel distance per word** when swiping, (b) **ambiguity**: the share of words whose path is too close to another word's, closer pairs counting more, and (c) **total typing difficulty** for taps and flicks from a heatmap of key difficulty.
 
-11. **Export format of recorded swipes** (issues M0-4 and M4-6): what exactly does your tester export (fields, units, the screen size and key layout each recording belongs to), and is there a consent note that travels with the data? The app never records swipes (decision 0008); the recordings come only from your tester.
-12. **Placement check (M1-4).** The designer positions keys by offset from the bottom-right corner of a reference screen. Is there a reference screenshot or numbers we can compare the app's drawing against, for the two bundled layouts?
+8. Did your tester or designer compute anything like (a) or (b)? Please give exact definitions: path through key centres or key edges, repeated letters, letters on one key, corpus and weighting, and what distance between two paths counts as confusable. The app's decoder scores paths with a direction-match distance; which definition predicted real errors better in your recordings?
+9. Any published or measured numbers to sanity-check (a) and (b) on QWERTY (mean swipe length of an English word, in mm on a stated screen or in key widths)?
+10. For (c): is there a difficulty model for thumb reach (for example Fitts' law with a pivot near the bottom-right corner) that we can offer as the default heatmap?
+
+## D. Recordings (waiting on the owner)
+
+11. The app reads your `thumb-keyboard-recordings` v1 (`runs[]` with the layout as a string, `screen{pxPerMm,...}` and `strokes{i,word,points:[x,y,ms]...}`, points in mm with y up). **Has the format changed since you wrote doc "testing and data"?** Please list any differences and say how much data (runs, words) can be exported, and whether each file carries the consent of the person who typed it.
+12. **Placement check.** Your designer places keys by offset from the bottom-right corner of the reference screen. For the bundled QWERTY and 12-key layouts, can you give a reference image or a table of key centres in mm from the right and bottom edge to compare with the app's drawing?
 
 ## E. Licence and use
 
-13. May the repo include (a) the designer's key-placement algorithm, (b) any frequency tables, and (c) example recordings, under GPL-3.0-or-later with attribution? Who should be named?
+13. The repo is GPL-3.0-or-later. May it include (a) your solver and optimizer, (b) any frequency or ease tables, (c) sample recordings, with attribution? Who should be named?
