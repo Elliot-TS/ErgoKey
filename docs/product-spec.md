@@ -7,7 +7,7 @@ A system keyboard for fast, comfortable one-thumb typing on a curved key grid, w
 **Platforms.** Android first (tested on a real phone). iOS later; the core must not block it. See [architecture](architecture.md).
 
 **Out of scope for v1** (see [roadmap](roadmap.md) for later):
-- In-app layout editor, character mapping editor, shape editing. Layouts and mappings come from the designer artifact, imported as JSON.
+- Designing a shape with arcs on the phone. Shapes come from the designer artifact (imported as JSON) or are made on the phone by moving, adding and removing keys on a copy ([decision 0012](decisions/0012-the-layout-editor-edits-copies-of-the-shape.md)); the mapping editor exists.
 - On-device learning of the user's typing style (frequencies, next words). Only the personal dictionary of words taught by hand or by correcting a swipe exists (decision 0011).
 - Context language model, emoji, clipboard, voice, themes beyond light/dark/system, languages other than English.
 - Cloud anything. The app requests no network permission in v1.

@@ -59,6 +59,10 @@ Ids are 1–32 letters, digits, `_`, `-`, `.` and unique in the package; a packa
 
 On the phone, a user's own mappings are `thumb-keyboard-mapping` files in private storage (`mappings/<keyboard file>.<1-8>.json`, mapping id `user-N`), next to the keyboard they belong to; the core adds them to the package when it loads (a file for another keyboard is skipped) and re-checks every one with the import limits.
 
+### Editing the shape (decision 0012)
+
+`Package::move_key`, `add_key`, `delete_key`, `set_key_diameter`, `set_swipe_threshold`, `set_darts`, `copy_as` and `rename` change a package's geometry. Each runs the change, writes the package out, reads it back under every limit above, validates it in every mapping (no overlaps, no empty page, a way back to base on every layer) and restores the package unchanged if anything fails. Coordinates and angles are kept to a hundredth of a millimetre and a tenth of a degree.
+
 ## Settings
 
 The core defines the settings: names, defaults, allowed ranges and groups. Each shell keeps them in its own native private store (Android: private preferences); the core clamps every value it is given, and anything missing or not valid takes its default. Settings are app-wide, except the **fit** (per keyboard and hand) and the chosen mapping (per keyboard). The JSON below shows the shape for documentation and for a later backup export; it is not a file the app reads today.
