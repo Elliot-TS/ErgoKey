@@ -4,7 +4,7 @@
 //! Angles are degrees counter-clockwise from +x.
 
 use serde::Deserialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// A key is hit if it is the nearest within this multiple of the key diameter
 /// from the touch-down point.
@@ -696,6 +696,28 @@ impl Layout {
                 r.add(
                     Severity::Error,
                     format!("layer \"{name}\" has no way back to base"),
+                );
+            }
+        }
+        // A layer that no key leads to can never be shown: only a warning, since it harms nothing.
+        let mut reached = BTreeSet::new();
+        for (_, page) in &pages {
+            for k in &page.keys {
+                for l in std::iter::once(&k.tap)
+                    .chain(k.swipes.iter().map(|s| &s.label))
+                    .chain(k.hold.iter())
+                {
+                    if let Label::Action(Action::Layer(t)) = l {
+                        reached.insert(t.clone());
+                    }
+                }
+            }
+        }
+        for name in self.layers.keys() {
+            if !reached.contains(name) {
+                r.add(
+                    Severity::Warning,
+                    format!("layer \"{name}\" cannot be reached: no key switches to it"),
                 );
             }
         }

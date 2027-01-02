@@ -795,6 +795,200 @@ impl Package {
         Ok(())
     }
 
+    // ---- editing the shape (decision 0012) ----------------------------------------------
+
+    /// Runs a change to the geometry, then checks the whole package the way an import would (limits, ranges,
+    /// ids, overlaps, a way back to base on every layer, in every mapping). If anything fails the package is
+    /// left exactly as it was.
+    fn edit_geometry(
+        &mut self,
+        change: impl FnOnce(&mut Package) -> Result<(), LayoutError>,
+    ) -> Result<(), LayoutError> {
+        let before = self.clone();
+        let old = before.validate();
+        let result = change(self).and_then(|_| {
+            let checked = Package::parse(&self.to_json())?;
+            let report = checked.validate();
+            if !report.has_errors() {
+                return Ok(());
+            }
+            // A package that already had errors (an imported one with overlapping keys, say) may still be
+            // repaired: refuse only what adds an error that was not there.
+            let known: BTreeSet<&str> = old
+                .issues
+                .iter()
+                .filter(|i| i.severity == Severity::Error)
+                .map(|i| i.message.as_str())
+                .collect();
+            let fresh = report
+                .issues
+                .iter()
+                .find(|i| i.severity == Severity::Error && !known.contains(i.message.as_str()));
+            match fresh {
+                Some(i) => Err(LayoutError::Invalid(i.message.clone())),
+                None if !old.has_errors() => Err(LayoutError::Invalid(
+                    "that would make the keyboard invalid".into(),
+                )),
+                None => Ok(()),
+            }
+        });
+        if result.is_err() {
+            *self = before;
+        }
+        result
+    }
+
+    fn geo_page_mut(&mut self, page: &str) -> Result<&mut GeoPage, LayoutError> {
+        if page == "base" {
+            Ok(&mut self.base)
+        } else {
+            self.layers
+                .get_mut(page)
+                .ok_or_else(|| LayoutError::Invalid("no such page".into()))
+        }
+    }
+
+    fn finite(what: &str, v: f64) -> Result<f64, LayoutError> {
+        if v.is_finite() && v.abs() <= 1.0e6 {
+            Ok(v)
+        } else {
+            Err(LayoutError::Invalid(format!(
+                "{what} is not a usable number"
+            )))
+        }
+    }
+
+    /// Rounded to a hundredth, never negative zero.
+    fn hundredth(v: f64) -> f64 {
+        (v * 100.0).round() / 100.0 + 0.0
+    }
+
+    /// Move a key's centre (millimetres).
+    pub fn move_key(&mut self, page: &str, key: &str, x: f64, y: f64) -> Result<(), LayoutError> {
+        let (x, y) = (Self::finite("x", x)?, Self::finite("y", y)?);
+        self.edit_geometry(|p| {
+            let k = p
+                .geo_page_mut(page)?
+                .keys
+                .iter_mut()
+                .find(|k| k.id == key)
+                .ok_or_else(|| LayoutError::Invalid("no such key".into()))?;
+            k.x = Self::hundredth(x);
+            k.y = Self::hundredth(y);
+            Ok(())
+        })
+    }
+
+    /// Add a key with no darts, typing nothing in every mapping; returns its new id.
+    pub fn add_key(&mut self, page: &str, x: f64, y: f64) -> Result<String, LayoutError> {
+        let (x, y) = (Self::finite("x", x)?, Self::finite("y", y)?);
+        let used: BTreeSet<String> = self
+            .pages()
+            .iter()
+            .flat_map(|(_, p)| p.keys.iter().map(|k| k.id.clone()))
+            .collect();
+        let id = (1..)
+            .map(|n| format!("k{n}"))
+            .find(|id| !used.contains(id))
+            .unwrap_or_default();
+        let new_id = id.clone();
+        self.edit_geometry(move |p| {
+            p.geo_page_mut(page)?.keys.push(GeoKey {
+                id,
+                x: Self::hundredth(x),
+                y: Self::hundredth(y),
+                darts: vec![],
+            });
+            Ok(())
+        })?;
+        Ok(new_id)
+    }
+
+    /// Remove a key and what every mapping gave it. Refused if the page would be empty or a layer would lose its
+    /// way back to base.
+    pub fn delete_key(&mut self, page: &str, key: &str) -> Result<(), LayoutError> {
+        self.edit_geometry(|p| {
+            let keys = &mut p.geo_page_mut(page)?.keys;
+            let n = keys.len();
+            keys.retain(|k| k.id != key);
+            if keys.len() == n {
+                return Err(LayoutError::Invalid("no such key".into()));
+            }
+            for m in p.mappings.values_mut() {
+                if let Some(e) = m.pages.get_mut(page) {
+                    e.remove(key);
+                }
+            }
+            Ok(())
+        })
+    }
+
+    /// The key diameter of a page, millimetres.
+    pub fn set_key_diameter(&mut self, page: &str, d: f64) -> Result<(), LayoutError> {
+        let d = Self::finite("the key diameter", d)?;
+        self.edit_geometry(|p| {
+            p.geo_page_mut(page)?.key_diameter = Self::hundredth(d);
+            Ok(())
+        })
+    }
+
+    /// How far a finger must travel before a touch counts as a flick or swipe, millimetres.
+    pub fn set_swipe_threshold(&mut self, page: &str, t: f64) -> Result<(), LayoutError> {
+        let t = Self::finite("the swipe threshold", t)?;
+        self.edit_geometry(|p| {
+            p.geo_page_mut(page)?.swipe_threshold = Self::hundredth(t);
+            Ok(())
+        })
+    }
+
+    /// Give a key these dart directions (degrees, any real number; kept in 0 to 360 to a tenth). Mappings keep the
+    /// labels of darts that stay (by position in the list); labels of darts cut off the end are dropped and new
+    /// darts type nothing.
+    pub fn set_darts(&mut self, page: &str, key: &str, angles: &[f64]) -> Result<(), LayoutError> {
+        if angles.len() > MAX_SWIPES_PER_KEY {
+            return Err(LayoutError::Invalid(format!(
+                "a key can have at most {MAX_SWIPES_PER_KEY} darts"
+            )));
+        }
+        let mut list = Vec::new();
+        for a in angles {
+            let a = Self::finite("a dart direction", *a)?;
+            list.push((a.rem_euclid(360.0) * 10.0).round() / 10.0 % 360.0 + 0.0);
+        }
+        self.edit_geometry(|p| {
+            let k = p
+                .geo_page_mut(page)?
+                .keys
+                .iter_mut()
+                .find(|k| k.id == key)
+                .ok_or_else(|| LayoutError::Invalid("no such key".into()))?;
+            k.darts = list.clone();
+            for m in p.mappings.values_mut() {
+                if let Some(e) = m.pages.get_mut(page).and_then(|e| e.get_mut(key)) {
+                    e.darts.resize(list.len(), Label::None);
+                }
+            }
+            Ok(())
+        })
+    }
+
+    /// A copy under a new id and name, with every mapping (for making a keyboard of one's own from another).
+    pub fn copy_as(&self, id: &str, name: &str) -> Result<Package, LayoutError> {
+        check_id("the keyboard id", id)?;
+        check_name("the keyboard's name", name)?;
+        let mut p = self.clone();
+        p.id = id.to_string();
+        p.name = Some(name.to_string());
+        Ok(p)
+    }
+
+    /// Rename the keyboard.
+    pub fn rename(&mut self, name: &str) -> Result<(), LayoutError> {
+        check_name("the keyboard's name", name)?;
+        self.name = Some(name.to_string());
+        Ok(())
+    }
+
     /// Change what a key types (empty text clears it): `slot` is `None` for the tap, otherwise the
     /// dart's index. See [`Package::set_slot`].
     pub fn set_label(

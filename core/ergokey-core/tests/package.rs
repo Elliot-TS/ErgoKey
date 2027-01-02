@@ -425,3 +425,242 @@ fn every_action_id_round_trips_through_ids_and_files() {
     }
     assert!(Action::from_id("nonsense").is_none());
 }
+
+// ---- editing the shape (decision 0012) ----
+
+fn page_keys(p: &Package, page: &str) -> Vec<String> {
+    let g = if page == "base" {
+        &p.base
+    } else {
+        &p.layers[page]
+    };
+    g.keys.iter().map(|k| k.id.clone()).collect()
+}
+
+#[test]
+fn a_key_can_be_moved_added_and_deleted() {
+    let mut p = Package::parse(V2).unwrap();
+    p.move_key("base", "a1", 12.345, 20.0).unwrap();
+    let k = p.base.keys.iter().find(|k| k.id == "a1").unwrap();
+    assert_eq!(
+        (k.x, k.y),
+        (12.35, 20.0),
+        "kept to a hundredth of a millimetre"
+    );
+    let id = p.add_key("base", 50.0, 10.0).unwrap();
+    assert_eq!(id, "k1");
+    assert_eq!(p.add_key("base", 70.0, 10.0).unwrap(), "k2");
+    assert_eq!(page_keys(&p, "base"), ["a1", "a2", "k1", "k2"]);
+    // a new key types nothing anywhere
+    for m in ["abc", "xyz"] {
+        assert_eq!(p.layout(Some(m)).unwrap().base.keys[2].tap, Label::None);
+    }
+    p.delete_key("base", "a1").unwrap();
+    assert_eq!(page_keys(&p, "base"), ["a2", "k1", "k2"]);
+    assert!(!p.mappings["abc"].pages["base"].contains_key("a1"));
+    assert!(!p.mappings["xyz"].pages["base"].contains_key("a1"));
+    // everything written out reads back the same
+    let again = Package::parse(&p.to_json()).unwrap();
+    assert_eq!(again, p);
+}
+
+#[test]
+fn a_refused_edit_changes_nothing() {
+    let mut p = Package::parse(V2).unwrap();
+    let before = p.clone();
+    // onto another key
+    assert!(p.move_key("base", "a1", 30.0, 10.0).is_err());
+    // unknown key and page
+    assert!(p.move_key("base", "zz", 1.0, 1.0).is_err());
+    assert!(p.move_key("nope", "a1", 1.0, 1.0).is_err());
+    assert!(p.delete_key("base", "zz").is_err());
+    // not numbers, and out of range
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        assert!(p.move_key("base", "a1", bad, 1.0).is_err());
+        assert!(p.add_key("base", 1.0, bad).is_err());
+        assert!(p.set_key_diameter("base", bad).is_err());
+        assert!(p.set_swipe_threshold("base", bad).is_err());
+        assert!(p.set_darts("base", "a1", &[bad]).is_err());
+    }
+    assert!(p.move_key("base", "a1", 501.0, 0.0).is_err());
+    assert!(p.move_key("base", "a1", 0.0, -1.0e308).is_err());
+    assert!(p.set_key_diameter("base", 1.0).is_err());
+    assert!(p.set_key_diameter("base", 41.0).is_err());
+    assert!(
+        p.set_key_diameter("base", 25.0).is_err(),
+        "would make the keys overlap"
+    );
+    assert!(p.set_swipe_threshold("base", -1.0).is_err());
+    assert!(p.set_swipe_threshold("base", 41.0).is_err());
+    assert!(p.set_darts("base", "a1", &[0.0; 9]).is_err());
+    assert_eq!(p, before);
+}
+
+#[test]
+fn a_page_keeps_its_keys_and_its_way_back() {
+    let mut p = Package::parse(V2).unwrap();
+    // the num page's n2 is the only key back to base
+    assert!(p.delete_key("num", "n2").is_err());
+    p.delete_key("num", "n1").unwrap();
+    assert!(
+        p.delete_key("num", "n2").is_err(),
+        "a page cannot be left empty"
+    );
+    // the base page cannot be emptied either
+    p.delete_key("base", "a1").unwrap();
+    assert!(p.delete_key("base", "a2").is_err());
+    assert_eq!(page_keys(&p, "base"), ["a2"]);
+}
+
+#[test]
+fn key_size_and_threshold_follow_the_limits() {
+    let mut p = Package::parse(V2).unwrap();
+    p.set_key_diameter("base", 12.0).unwrap();
+    assert_eq!(p.base.key_diameter, 12.0);
+    p.set_swipe_threshold("base", 0.0).unwrap();
+    p.set_swipe_threshold("base", 40.0).unwrap();
+    p.set_key_diameter("num", 6.0).unwrap();
+    assert_eq!(p.layers["num"].key_diameter, 6.0);
+    assert_eq!(p.base.key_diameter, 12.0, "pages are separate");
+}
+
+#[test]
+fn darts_change_direction_count_and_keep_labels_of_the_ones_that_stay() {
+    let mut p = Package::parse(V2).unwrap();
+    // a1 has darts 90 and 270 typing "A" and nothing
+    p.set_darts("base", "a1", &[100.04, -90.0, 45.0]).unwrap();
+    let k = p.base.keys.iter().find(|k| k.id == "a1").unwrap();
+    assert_eq!(k.darts, vec![100.0, 270.0, 45.0]);
+    let l = p.layout(Some("abc")).unwrap();
+    assert_eq!(l.base.keys[0].swipes.len(), 3);
+    assert_eq!(l.base.keys[0].swipes[0].label, Label::Text("A".into()));
+    assert_eq!(l.base.keys[0].swipes[2].label, Label::None);
+    // fewer darts: the labels beyond are dropped from every mapping
+    p.set_darts("base", "a1", &[90.0]).unwrap();
+    assert_eq!(p.mappings["abc"].pages["base"]["a1"].darts.len(), 1);
+    assert_eq!(p.mappings["xyz"].pages["base"]["a1"].darts.len(), 1);
+    // angles are wrapped into 0 to 360
+    p.set_darts("base", "a1", &[360.0, 720.5, -0.04]).unwrap();
+    assert_eq!(p.base.keys[0].darts, vec![0.0, 0.5, 0.0]);
+    p.set_darts("base", "a1", &[]).unwrap();
+    assert!(p.base.keys[0].darts.is_empty());
+}
+
+#[test]
+fn a_copy_and_a_rename_keep_every_mapping_and_check_names() {
+    let p = Package::parse(V2).unwrap();
+    let c = p.copy_as("mine", "My board").unwrap();
+    assert_eq!(c.id, "mine");
+    assert_eq!(c.name.as_deref(), Some("My board"));
+    assert_eq!(c.mappings, p.mappings);
+    assert!(p.copy_as("bad id!", "x").is_err());
+    assert!(p.copy_as("ok", "bad\u{202E}name").is_err());
+    assert!(p.copy_as("ok", &"n".repeat(33)).is_err());
+    let mut c = c;
+    assert!(c.rename("bad\nname").is_err());
+    c.rename("Renamed").unwrap();
+    assert_eq!(c.name.as_deref(), Some("Renamed"));
+}
+
+#[test]
+fn the_bundled_keyboards_can_be_edited_and_stay_valid() {
+    for f in ["QWERTY.json", "12-key.json"] {
+        let mut p = Package::parse(&bundled(f)).unwrap();
+        let first = p.base.keys[0].id.clone();
+        let (x, y) = (p.base.keys[0].x, p.base.keys[0].y);
+        // keys are packed close: some direction always has room for a small step
+        let moved = [(0.5, 0.0), (-0.5, 0.0), (0.0, 0.5), (0.0, -0.5)]
+            .iter()
+            .any(|(dx, dy)| p.move_key("base", &first, x + dx, y + dy).is_ok());
+        assert!(moved, "{f}");
+        let id = p.add_key("base", 400.0, 400.0).unwrap();
+        p.delete_key("base", &id).unwrap();
+        p.set_darts("base", &first, &[10.0, 100.0, 190.0]).unwrap();
+        let again = Package::parse(&p.to_json()).unwrap();
+        assert!(!again.validate().has_errors(), "{f}");
+        assert_eq!(again, p, "{f}");
+    }
+}
+
+#[test]
+fn no_key_can_be_added_past_the_limits() {
+    let mut p = Package::parse(V2).unwrap();
+    let mut added = 0;
+    for i in 0..200 {
+        match p.add_key(
+            "base",
+            100.0 + (i % 20) as f64 * 9.0,
+            100.0 + (i / 20) as f64 * 9.0,
+        ) {
+            Ok(_) => added += 1,
+            Err(_) => break,
+        }
+    }
+    assert_eq!(p.base.keys.len(), MAX_KEYS_PER_PAGE);
+    assert_eq!(added, MAX_KEYS_PER_PAGE - 2);
+}
+
+#[test]
+fn errors_hidden_behind_many_warnings_are_still_refused() {
+    // Many keys with darts too close together make more than 100 warnings; an overlap after that must still be refused.
+    let mut p = Package::parse(V2).unwrap();
+    for i in 0..60 {
+        let id = p
+            .add_key(
+                "base",
+                100.0 + (i % 10) as f64 * 10.0,
+                100.0 + (i / 10) as f64 * 10.0,
+            )
+            .unwrap();
+        p.set_darts("base", &id, &[0.0, 5.0, 10.0]).unwrap();
+    }
+    let before = p.clone();
+    assert!(p.move_key("base", "a1", 30.0, 10.0).is_err());
+    assert_eq!(p, before);
+}
+
+#[test]
+fn a_package_that_already_has_errors_can_be_repaired_but_not_made_worse() {
+    let mut p = Package::parse(V2).unwrap();
+    // make two keys overlap by editing the struct directly, as an imported file might
+    p.base.keys[1].x = 12.0;
+    assert!(p.validate().has_errors());
+    // a change that leaves the overlap in place is allowed (nothing new is wrong)
+    p.set_swipe_threshold("base", 2.0).unwrap();
+    // a change that adds another error is refused
+    assert!(p.delete_key("num", "n2").is_err());
+    // moving the key apart repairs it
+    p.move_key("base", "a2", 30.0, 10.0).unwrap();
+    assert!(!p.validate().has_errors());
+}
+
+#[test]
+fn unreachable_layers_are_a_warning_and_huge_numbers_are_refused() {
+    let mut p = Package::parse(V2).unwrap();
+    // in this sample no key switches to "num": a warning, not an error
+    let report = p.validate();
+    assert!(report
+        .issues
+        .iter()
+        .any(|i| i.message.contains("cannot be reached")));
+    assert!(!report.has_errors());
+    // a key that leads there clears the warning
+    for m in ["abc", "xyz"] {
+        p.set_slot(
+            m,
+            "base",
+            "a2",
+            Slot::Tap,
+            Label::Action(Action::Layer("num".into())),
+        )
+        .unwrap();
+    }
+    assert!(p
+        .validate()
+        .issues
+        .iter()
+        .all(|i| !i.message.contains("cannot be reached")));
+    assert!(p.move_key("base", "a1", 1.0e307, 0.0).is_err());
+    p.move_key("base", "a1", -0.004, 10.0).unwrap();
+    assert!(p.base.keys[0].x.is_sign_positive(), "no negative zero");
+}

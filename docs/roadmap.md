@@ -85,13 +85,26 @@ Needs M2-10 and M2-11. Not a shape editor: keys never move.
 - M9-4 Apply: restyle the settings, picker, fit, mapping and tutorial screens, the keys, and the fans to the direction; one shared set of components (`Ui.kt`).
 - M9-5 Check: contrast and text-size tests per theme, a screenshot review with a fresh pair of eyes (a subagent plus the owner), and no loss of the privacy and security rules.
 
+## M10. Layout editor
+*Done when: a person can make a keyboard shape of their own on the phone from any keyboard, and it cannot produce a file the import would refuse.* Decision [0012](decisions/0012-the-layout-editor-edits-copies-of-the-shape.md).
+- M10-1 Decision 0012 *(done)*
+- M10-2 Core edit operations on a package's geometry: move, add, delete, key size, swipe threshold, dart directions, copy and rename, every edit checked like an import and undone on failure *(done: `Package::move_key` and friends, tests in `tests/package.rs`)*
+- M10-3 Layout editor screen: drag keys at real size, add and delete, size, undo and redo
+- M10-4 Dart directions in the editor
+- M10-5 Library: make a keyboard from a copy, rename, duplicate, export
+
+## M11. Mapping editor tools (from the owner's list)
+- M11-1 Life-size reference keyboard, assign characters by frequency, cycle characters
+- M11-2 QWERTY-analogous remaps (Dvorak, Colemak, Workman, ...) applied outside the editor
+- M11-3 Efficiency metrics: swipe travel per word, path ambiguity, heatmap difficulty
+
 ## M7. Beta
 - M7-1 Release build, signing, versioning, Gradle dependency verification
 - M7-2 Crash-free soak test on the owner's phone for a week
 - M7-3 Decide next scope (see below)
 
 ## Later (not scheduled)
-Guided "fit to my thumb" calibration; layout editor and mapping editor; on-device personalisation (Direction+); context language model; FUTO-style neural decoder as an alternative; more languages; iOS keyboard; opt-in data collection ("Simon says" game); landscape and tablets.
+Guided "fit to my thumb" calibration; on-device personalisation (Direction+); context language model; FUTO-style neural decoder as an alternative; more languages; iOS keyboard; opt-in data collection ("Simon says" game); landscape and tablets.
 
 ## Standing rules
 - A task is done when it builds, tests pass, docs are updated if behaviour or a format changed, and it has been tried on the phone if it touches input or UI.
