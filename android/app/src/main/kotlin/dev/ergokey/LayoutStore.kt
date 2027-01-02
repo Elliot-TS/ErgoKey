@@ -6,10 +6,10 @@ import java.io.InputStream
 import uniffi.ergokey_ffi.inspectLayout
 
 /**
- * The layouts the keyboard can use: two bundled ones and up to [MAX_CUSTOM] imported ones.
+ * The layouts the keyboard can use: two bundled ones and up to [MAX_CUSTOM] more, made in the shape editor or imported.
  *
  * Imported files are never opened by a name the user or the file chose: they are saved under
- * names this class generates (`custom-1.json` to `custom-8.json`) in the app's private storage,
+ * names this class generates (`custom-1.json` to `custom-16.json`) in the app's private storage,
  * and only those names are ever read back. Every file, bundled or imported, is parsed again by the
  * core's hardened parser (size, key count, text length and character rules) when it is loaded.
  */

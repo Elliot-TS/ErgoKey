@@ -49,6 +49,7 @@ class LayoutEditActivity : Activity() {
         editor = try {
             LayoutEditor(text ?: error("no such keyboard"), LayoutStore.userMappings(this, layoutFile))
         } catch (e: Exception) {
+            android.widget.Toast.makeText(this, (e as? EngineException)?.let { shapeReason(it) } ?: "This keyboard cannot be edited.", android.widget.Toast.LENGTH_LONG).show()
             finish()
             return
         }
@@ -143,6 +144,7 @@ class LayoutEditActivity : Activity() {
             changed()
             message("Key deleted. Undo brings it back.")
         } catch (e: EngineException) {
+            editor.discardCheckpoint()
             message(reason(e))
         }
     }
@@ -156,7 +158,7 @@ class LayoutEditActivity : Activity() {
                 change()
                 canvas.reload(); changed()
             } catch (e: EngineException) {
-                editor.undo()
+                editor.discardCheckpoint()
                 canvas.reload(); refreshButtons()
                 message(reason(e))
             }
@@ -192,9 +194,8 @@ class LayoutEditActivity : Activity() {
     private fun finishSave(name: String, replace: Boolean) {
         if (name.isEmpty()) { message("Give the keyboard a name."); return }
         try {
-            editor.rename(name)
             if (replace) {
-                if (!LayoutStore.replace(this, layoutFile, editor.file())) { message("Could not save."); return }
+                if (!LayoutStore.replace(this, layoutFile, editor.fileAs(editor.id(), name))) { message("Could not save."); return }
             } else {
                 val id = "my-" + java.lang.Long.toString(System.currentTimeMillis(), 36)
                 val saved = LayoutStore.saveNew(this, editor.fileAs(id, name))
@@ -270,12 +271,18 @@ class ShapeEditView(
     private var downY = 0f
     private var panning = false
     private var moved = false
+    private var pointer = -1
+    private var frozen: DoubleArray? = null
 
     init { contentDescription = "Keyboard shape editor" }
 
     fun setPage(p: String) { page = p; selected = null; reload() }
 
-    fun reload() { shape = editor.view(page); screen = editor.screenMm(); invalidate() }
+    fun reload() {
+        shape = editor.view(page); screen = editor.screenMm()
+        if (selected != null && shape.keys.none { it.id == selected }) selected = null // undone or redone away
+        invalidate()
+    }
 
     fun toggleZoom() { zoomFit = !zoomFit; panX = 0f; panY = 0f; invalidate(); say(if (zoomFit) "Zoomed to fit the keys." else "Real size.") }
 
@@ -288,6 +295,7 @@ class ShapeEditView(
 
     // The keys' bounding box in millimetres, including their radius.
     private fun box(): DoubleArray {
+        frozen?.let { return it } // the view does not re-scale under a finger
         val r = shape.keyDiameter / 2
         return doubleArrayOf(shape.keys.minOf { it.x } - r, shape.keys.maxOf { it.x } + r, shape.keys.minOf { it.y } - r, shape.keys.maxOf { it.y } + r)
     }
@@ -359,12 +367,15 @@ class ShapeEditView(
     }
 
     private fun tryMove(id: String, x: Double, y: Double, checkpointNow: Boolean = false): Boolean {
+        val first = !checkpointed || checkpointNow
         try {
-            if (!checkpointed || checkpointNow) { editor.checkpoint(); checkpointed = true }
+            if (first) editor.checkpoint()
             editor.moveKey(page, id, x, y)
+            checkpointed = true
             reload(); changed(); say("")
             return true
         } catch (e: EngineException) {
+            if (first) editor.discardCheckpoint() // a refused first move leaves nothing to undo
             say(shapeReason(e))
             return false
         }
@@ -375,6 +386,8 @@ class ShapeEditView(
         val s = scale()
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                pointer = e.getPointerId(0)
+                frozen = if (zoomFit && shape.keys.isNotEmpty()) box() else null
                 downX = e.x; downY = e.y; moved = false; checkpointed = false; panning = false
                 val id = keyAt(e.x, e.y)
                 if (id != null && !adding) {
@@ -390,7 +403,9 @@ class ShapeEditView(
                 invalidate()
                 return true
             }
+            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_POINTER_UP -> return true // one finger at a time
             MotionEvent.ACTION_MOVE -> {
+                if (e.findPointerIndex(pointer) != 0) return true // another finger took over: wait for all to lift
                 if (Math.hypot((e.x - downX).toDouble(), (e.y - downY).toDouble()) > 6 * dp) moved = true
                 val g = grabbed
                 if (g != null && moved) {
@@ -414,16 +429,17 @@ class ShapeEditView(
                         selected = id; adding = false
                         reload(); changed(); changedSelection(); say("Key added. It types nothing until you map it.")
                     } catch (ex: EngineException) {
+                        editor.discardCheckpoint()
                         say(shapeReason(ex))
                     }
                 } else if (grabbed == null && !moved) {
                     selected = null; changedSelection()
                 }
-                grabbed = null; panning = false
+                grabbed = null; panning = false; frozen = null
                 invalidate()
                 return true
             }
-            MotionEvent.ACTION_CANCEL -> { grabbed = null; panning = false; return true }
+            MotionEvent.ACTION_CANCEL -> { grabbed = null; panning = false; frozen = null; return true }
         }
         return super.onTouchEvent(e)
     }

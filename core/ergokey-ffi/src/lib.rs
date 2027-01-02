@@ -1278,6 +1278,12 @@ mod mapping_tests {
         ed.move_key("base".into(), "a1".into(), 10.0, 20.0).unwrap();
         assert!(ed.can_undo());
         assert_eq!(ed.view("base".into()).keys[0].y, 20.0);
+        // a refused change whose checkpoint is discarded leaves no step to undo
+        let steps = ed.undo.lock().unwrap().len();
+        ed.checkpoint();
+        assert!(ed.move_key("base".into(), "a1".into(), 30.0, 10.0).is_err());
+        ed.discard_checkpoint();
+        assert_eq!(ed.undo.lock().unwrap().len(), steps);
         // refused: nothing changes, and the reason is given
         assert!(ed.move_key("base".into(), "a1".into(), 30.0, 10.0).is_err());
         assert_eq!(ed.view("base".into()).keys[0].y, 20.0);
@@ -1494,7 +1500,19 @@ impl LayoutEditor {
         layout_json: String,
         user_mappings: Vec<String>,
     ) -> Result<Arc<LayoutEditor>, EngineError> {
+        let own = Package::parse(&layout_json)
+            .map_err(edit_err)?
+            .mappings
+            .len();
         let pkg = Package::with_user_mappings(&layout_json, &user_mappings).map_err(edit_err)?;
+        // Saving folds the person's own mappings into the file and removes their files, so none may be left out
+        // (a file holds at most 8 mappings, and a file that does not fit or clashes is skipped when merging).
+        if pkg.mappings.len() < own + user_mappings.len() {
+            return Err(EngineError::BadLayout {
+                reason: "this keyboard has more mappings than one file can hold: remove a mapping first (Keys)"
+                    .into(),
+            });
+        }
         Ok(Arc::new(LayoutEditor {
             pkg: std::sync::Mutex::new(pkg),
             undo: std::sync::Mutex::new(vec![]),
@@ -1600,6 +1618,15 @@ impl LayoutEditor {
                 u.remove(0);
             }
             self.redo.lock().unwrap().clear();
+        }
+    }
+
+    /// Take back the last `checkpoint` when the change it was for was refused, so no empty step is left to undo.
+    pub fn discard_checkpoint(&self) {
+        let now = self.pkg.lock().unwrap().to_json();
+        let mut u = self.undo.lock().unwrap();
+        if u.last() == Some(&now) {
+            u.pop();
         }
     }
 
