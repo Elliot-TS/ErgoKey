@@ -114,6 +114,10 @@ object Prefs {
     fun doubleSpacePeriod(context: Context) = prefs(context).getBoolean("double_space_period", true)
     fun setDoubleSpacePeriod(context: Context, v: Boolean) = prefs(context).edit().putBoolean("double_space_period", v).apply()
 
+    /** The input method the voice action switches to: its id, or empty for the first one that says it is voice. */
+    fun voiceIme(context: Context) = prefs(context).getString("voice_ime", "") ?: ""
+    fun setVoiceIme(context: Context, id: String) = prefs(context).edit().putString("voice_ime", id).apply()
+
     /** Learn a word for the personal dictionary when a swipe is replaced by a typed word. */
     fun learnWords(context: Context) = prefs(context).getBoolean("learn_words", true)
     fun setLearnWords(context: Context, v: Boolean) = prefs(context).edit().putBoolean("learn_words", v).apply()

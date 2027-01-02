@@ -419,22 +419,30 @@ class ErgoKeyService : InputMethodService() {
     }
 
     /**
-     * Hands over to the system's voice input method, if one is enabled. ErgoKey itself never records or handles audio
-     * and holds no audio permission; the other input method does all of that.
+     * Hands over to another input method for dictation. Which one: the one chosen in settings, else the first enabled
+     * method that declares a voice subtype, else the system's keyboard picker so the person can choose (voice apps
+     * such as Whisper+ are keyboards that do not always say they are voice). ErgoKey itself never records or
+     * handles audio and holds no audio permission; the other input method does all of that.
      */
     private fun voiceInput() {
         val imm = getSystemService(INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager ?: return
-        for (method in imm.enabledInputMethodList) {
-            if (method.packageName == packageName) continue
-            val voice = imm.getEnabledInputMethodSubtypeList(method, true).firstOrNull { it.mode.equals("voice", ignoreCase = true) } ?: continue
+        val others = imm.enabledInputMethodList.filter { it.packageName != packageName }
+        val chosen = Prefs.voiceIme(this)
+        val target = others.firstOrNull { it.id == chosen }
+            ?: others.firstOrNull { m -> imm.getEnabledInputMethodSubtypeList(m, true).any { it.mode.equals("voice", ignoreCase = true) } }
+        if (target != null) {
+            val voice = imm.getEnabledInputMethodSubtypeList(target, true).firstOrNull { it.mode.equals("voice", ignoreCase = true) }
             try {
-                switchInputMethod(method.id, voice)
+                if (voice != null) switchInputMethod(target.id, voice) else switchInputMethod(target.id)
                 return
-            } catch (_: IllegalStateException) {
-                break
+            } catch (_: Exception) {
+                // fall through to the picker
             }
         }
-        android.widget.Toast.makeText(this, "No voice input is turned on in the system keyboard settings", android.widget.Toast.LENGTH_LONG).show()
+        val text = if (others.isEmpty()) "No other keyboard is turned on. Turn on a voice input in the system keyboard settings."
+        else "Choose your voice input. Pick it once in ErgoKey settings (Voice input) to make this one tap."
+        android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_LONG).show()
+        if (others.isNotEmpty()) imm.showInputMethodPicker()
     }
 
     /** The editor and keyboard commands a key can be set to. The editor itself acts; the keyboard reads nothing. */
