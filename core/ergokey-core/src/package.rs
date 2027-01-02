@@ -805,11 +805,30 @@ impl Package {
         change: impl FnOnce(&mut Package) -> Result<(), LayoutError>,
     ) -> Result<(), LayoutError> {
         let before = self.clone();
+        let old = before.validate();
         let result = change(self).and_then(|_| {
             let checked = Package::parse(&self.to_json())?;
             let report = checked.validate();
-            match report.issues.iter().find(|i| i.severity == Severity::Error) {
+            if !report.has_errors() {
+                return Ok(());
+            }
+            // A package that already had errors (an imported one with overlapping keys, say) may still be
+            // repaired: refuse only what adds an error that was not there.
+            let known: BTreeSet<&str> = old
+                .issues
+                .iter()
+                .filter(|i| i.severity == Severity::Error)
+                .map(|i| i.message.as_str())
+                .collect();
+            let fresh = report
+                .issues
+                .iter()
+                .find(|i| i.severity == Severity::Error && !known.contains(i.message.as_str()));
+            match fresh {
                 Some(i) => Err(LayoutError::Invalid(i.message.clone())),
+                None if !old.has_errors() => Err(LayoutError::Invalid(
+                    "that would make the keyboard invalid".into(),
+                )),
                 None => Ok(()),
             }
         });
@@ -830,11 +849,18 @@ impl Package {
     }
 
     fn finite(what: &str, v: f64) -> Result<f64, LayoutError> {
-        if v.is_finite() {
+        if v.is_finite() && v.abs() <= 1.0e6 {
             Ok(v)
         } else {
-            Err(LayoutError::Invalid(format!("{what} is not a number")))
+            Err(LayoutError::Invalid(format!(
+                "{what} is not a usable number"
+            )))
         }
+    }
+
+    /// Rounded to a hundredth, never negative zero.
+    fn hundredth(v: f64) -> f64 {
+        (v * 100.0).round() / 100.0 + 0.0
     }
 
     /// Move a key's centre (millimetres).
@@ -847,8 +873,8 @@ impl Package {
                 .iter_mut()
                 .find(|k| k.id == key)
                 .ok_or_else(|| LayoutError::Invalid("no such key".into()))?;
-            k.x = (x * 100.0).round() / 100.0;
-            k.y = (y * 100.0).round() / 100.0;
+            k.x = Self::hundredth(x);
+            k.y = Self::hundredth(y);
             Ok(())
         })
     }
@@ -869,8 +895,8 @@ impl Package {
         self.edit_geometry(move |p| {
             p.geo_page_mut(page)?.keys.push(GeoKey {
                 id,
-                x: (x * 100.0).round() / 100.0,
-                y: (y * 100.0).round() / 100.0,
+                x: Self::hundredth(x),
+                y: Self::hundredth(y),
                 darts: vec![],
             });
             Ok(())
@@ -901,7 +927,7 @@ impl Package {
     pub fn set_key_diameter(&mut self, page: &str, d: f64) -> Result<(), LayoutError> {
         let d = Self::finite("the key diameter", d)?;
         self.edit_geometry(|p| {
-            p.geo_page_mut(page)?.key_diameter = (d * 100.0).round() / 100.0;
+            p.geo_page_mut(page)?.key_diameter = Self::hundredth(d);
             Ok(())
         })
     }
@@ -910,7 +936,7 @@ impl Package {
     pub fn set_swipe_threshold(&mut self, page: &str, t: f64) -> Result<(), LayoutError> {
         let t = Self::finite("the swipe threshold", t)?;
         self.edit_geometry(|p| {
-            p.geo_page_mut(page)?.swipe_threshold = (t * 100.0).round() / 100.0;
+            p.geo_page_mut(page)?.swipe_threshold = Self::hundredth(t);
             Ok(())
         })
     }
@@ -927,7 +953,7 @@ impl Package {
         let mut list = Vec::new();
         for a in angles {
             let a = Self::finite("a dart direction", *a)?;
-            list.push(((a.rem_euclid(360.0)) * 10.0).round() / 10.0 % 360.0);
+            list.push((a.rem_euclid(360.0) * 10.0).round() / 10.0 % 360.0 + 0.0);
         }
         self.edit_geometry(|p| {
             let k = p

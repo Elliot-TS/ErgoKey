@@ -599,3 +599,68 @@ fn no_key_can_be_added_past_the_limits() {
     assert_eq!(p.base.keys.len(), MAX_KEYS_PER_PAGE);
     assert_eq!(added, MAX_KEYS_PER_PAGE - 2);
 }
+
+#[test]
+fn errors_hidden_behind_many_warnings_are_still_refused() {
+    // Many keys with darts too close together make more than 100 warnings; an overlap after that must still be refused.
+    let mut p = Package::parse(V2).unwrap();
+    for i in 0..60 {
+        let id = p
+            .add_key(
+                "base",
+                100.0 + (i % 10) as f64 * 10.0,
+                100.0 + (i / 10) as f64 * 10.0,
+            )
+            .unwrap();
+        p.set_darts("base", &id, &[0.0, 5.0, 10.0]).unwrap();
+    }
+    let before = p.clone();
+    assert!(p.move_key("base", "a1", 30.0, 10.0).is_err());
+    assert_eq!(p, before);
+}
+
+#[test]
+fn a_package_that_already_has_errors_can_be_repaired_but_not_made_worse() {
+    let mut p = Package::parse(V2).unwrap();
+    // make two keys overlap by editing the struct directly, as an imported file might
+    p.base.keys[1].x = 12.0;
+    assert!(p.validate().has_errors());
+    // a change that leaves the overlap in place is allowed (nothing new is wrong)
+    p.set_swipe_threshold("base", 2.0).unwrap();
+    // a change that adds another error is refused
+    assert!(p.delete_key("num", "n2").is_err());
+    // moving the key apart repairs it
+    p.move_key("base", "a2", 30.0, 10.0).unwrap();
+    assert!(!p.validate().has_errors());
+}
+
+#[test]
+fn unreachable_layers_are_a_warning_and_huge_numbers_are_refused() {
+    let mut p = Package::parse(V2).unwrap();
+    // in this sample no key switches to "num": a warning, not an error
+    let report = p.validate();
+    assert!(report
+        .issues
+        .iter()
+        .any(|i| i.message.contains("cannot be reached")));
+    assert!(!report.has_errors());
+    // a key that leads there clears the warning
+    for m in ["abc", "xyz"] {
+        p.set_slot(
+            m,
+            "base",
+            "a2",
+            Slot::Tap,
+            Label::Action(Action::Layer("num".into())),
+        )
+        .unwrap();
+    }
+    assert!(p
+        .validate()
+        .issues
+        .iter()
+        .all(|i| !i.message.contains("cannot be reached")));
+    assert!(p.move_key("base", "a1", 1.0e307, 0.0).is_err());
+    p.move_key("base", "a1", -0.004, 10.0).unwrap();
+    assert!(p.base.keys[0].x.is_sign_positive(), "no negative zero");
+}
