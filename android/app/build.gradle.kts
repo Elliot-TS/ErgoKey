@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
 }
@@ -81,9 +83,34 @@ android {
         applicationId = "dev.ergokey"
         minSdk = 30
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = 2
+        versionName = "0.2.0"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+    }
+
+    // A release is signed with the key in android/keystore.properties (kept out of git, see docs/releasing.md).
+    // Without that file it is signed with the debug key, which is fine for installing with adb on a few phones but
+    // means a later update must be built on the same machine; a phone refuses an update signed with another key.
+    val keyProps = Properties().apply {
+        rootProject.file("keystore.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+    }
+    signingConfigs {
+        if (keyProps.containsKey("storeFile")) create("release") {
+            fun need(name: String) = keyProps.getProperty(name) ?: throw GradleException("keystore.properties is missing $name")
+            storeFile = rootProject.file(need("storeFile")) // a relative path is taken from the android/ folder
+            storePassword = need("storePassword")
+            keyAlias = need("keyAlias")
+            keyPassword = need("keyPassword")
+        }
+    }
+    buildTypes {
+        release {
+            // Not minified: the core is called through JNA, which finds its classes by name.
+            isMinifyEnabled = false
+            val key = signingConfigs.findByName("release")
+            if (key == null) logger.warn("ErgoKey: no android/keystore.properties, so the release is signed with the DEBUG key (see docs/releasing.md).")
+            signingConfig = key ?: signingConfigs.getByName("debug")
+        }
     }
 
     compileOptions {
