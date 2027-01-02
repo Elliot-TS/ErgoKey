@@ -172,28 +172,38 @@ class LayoutEditActivity : Activity() {
         val rows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val note = ui.text("", 12f, theme.textDim)
         fun norm(a: Double) = ((a % 360.0) + 360.0) % 360.0
+        fun show(a: Double) = if (a == Math.rint(a)) "%.0f".format(java.util.Locale.ROOT, a) else "%.1f".format(java.util.Locale.ROOT, a)
+        val shown = mutableListOf<String>()
+        // Take what was typed in the angle fields, but only fields that were really changed (so 22.5 is not rounded).
+        fun commit() {
+            for (i in 0 until minOf(rows.childCount, angles.size)) {
+                val t = ((rows.getChildAt(i) as? LinearLayout)?.getChildAt(2) as? EditText)?.text?.toString()?.trim() ?: continue
+                if (t != shown.getOrNull(i)) t.replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() }?.let { angles[i] = norm(it) }
+            }
+        }
         fun refresh() {
             rows.removeAllViews()
+            shown.clear()
             angles.forEachIndexed { i, a ->
                 val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
                 row.addView(ui.text("${i + 1}", 14f, theme.textDim), LinearLayout.LayoutParams(ui.dp(22), ViewGroup.LayoutParams.WRAP_CONTENT))
                 fun step(label: String, d: Double, desc: String) = row.addView(
-                    ui.button(label) { angles[i] = norm(angles[i] + d); refresh() }.apply { minWidth = 0; minimumWidth = 0; contentDescription = desc },
+                    ui.button(label) { commit(); angles[i] = norm(angles[i] + d); refresh() }.apply { minWidth = 0; minimumWidth = 0; contentDescription = desc },
                     LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT),
                 )
                 step("−15", -15.0, "Dart ${i + 1}: turn clockwise 15 degrees")
                 row.addView(EditText(this).apply {
-                    setText("%.0f".format(java.util.Locale.ROOT, a))
+                    shown.add(show(a)); setText(shown[i])
                     inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_SIGNED or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
                     isSingleLine = true; gravity = Gravity.CENTER; setTextColor(theme.text)
-                    setOnFocusChangeListener { _, has -> if (!has) text.toString().toDoubleOrNull()?.let { angles[i] = norm(it); compass.invalidate() } }
+                    contentDescription = "Dart ${i + 1} angle in degrees"
                 }, LinearLayout.LayoutParams(ui.dp(64), ViewGroup.LayoutParams.WRAP_CONTENT))
                 step("+15", 15.0, "Dart ${i + 1}: turn anticlockwise 15 degrees")
-                row.addView(ui.button("\u2715") { angles.removeAt(i); refresh() }.apply { minWidth = 0; minimumWidth = 0; contentDescription = "Remove dart ${i + 1}" })
+                row.addView(ui.button("\u2715") { commit(); angles.removeAt(i); refresh() }.apply { minWidth = 0; minimumWidth = 0; contentDescription = "Remove dart ${i + 1}" })
                 rows.addView(row)
             }
             val lost = editor.dartsLost(page, id, angles.size.toUInt())
-            note.text = if (angles.size < key.darts.size && lost > 0u) "Removing a dart also removes what it types ($lost labels)." else "Angles are degrees, counter-clockwise from the right (0 right, 90 up)."
+            note.text = if (angles.size < key.darts.size && lost > 0u) "Labels are kept by position: this change drops the last $lost label(s) and the rest keep their order." else "Angles are degrees, counter-clockwise from the right (0 right, 90 up)."
             compass.invalidate()
         }
         refresh()
@@ -201,6 +211,7 @@ class LayoutEditActivity : Activity() {
         box.addView(note, ui.lp(top = 4))
         val tools = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         tools.addView(ui.button("Add dart") {
+            commit()
             if (angles.size >= 8) { note.text = "A key can have at most 8 darts." } else {
                 // the middle of the widest gap between the darts, so the new one starts clear of the others
                 val sorted = angles.map { norm(it) }.sorted()
@@ -211,16 +222,15 @@ class LayoutEditActivity : Activity() {
             }
         }.apply { minWidth = 0; minimumWidth = 0 }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = ui.dp(6) })
         tools.addView(ui.button("Spread evenly") {
+            commit()
             if (angles.isNotEmpty()) { val n = angles.size; val start = angles[0]; for (i in 0 until n) angles[i] = norm(start + 360.0 * i / n); refresh() }
         }.apply { minWidth = 0; minimumWidth = 0 }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         box.addView(tools, ui.lp(top = 6))
         AlertDialog.Builder(this).setTitle("Darts").setView(ScrollView(this).apply { addView(box) })
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Apply") { d, _ ->
-                // typed angles are read when a field loses focus; take the last one the dialog still holds
-                for (i in 0 until rows.childCount) {
-                    ((rows.getChildAt(i) as? LinearLayout)?.getChildAt(2) as? EditText)?.text?.toString()?.toDoubleOrNull()?.let { angles[i] = norm(it) }
-                }
+                commit()
+                if (angles == key.darts) { message("No change."); return@setPositiveButton }
                 try {
                     editor.checkpoint()
                     editor.setDarts(page, id, angles)
