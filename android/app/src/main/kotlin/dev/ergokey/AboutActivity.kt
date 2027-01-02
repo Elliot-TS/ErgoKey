@@ -22,6 +22,8 @@ class AboutActivity : Activity() {
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(ui.dp(14), ui.dp(10), ui.dp(14), ui.dp(28)) }
         col.addView(ui.text("Privacy and licences", 24f, theme.text, true).apply { isAccessibilityHeading = true }, ui.lp(top = 6, bottom = 12))
 
+        val version = try { packageManager.getPackageInfo(packageName, 0).let { "Version ${it.versionName} (${it.longVersionCode})" } } catch (e: Exception) { "" }
+        if (version.isNotEmpty()) col.addView(ui.text(version, 13f, theme.textDim), ui.lp(bottom = 8))
         col.addView(ui.section("What ErgoKey does with what you type"), ui.lp())
         val privacy = ui.card()
         for (line in listOf(
