@@ -183,7 +183,9 @@ fn mean_shape(a: &[P], b: &[P]) -> f64 {
         / n
 }
 
-fn dtw(tp: &[P], th: &[P], qp: &[P], qh: &[P], qw: &[f64]) -> f64 {
+/// Mean DTW cost, or infinity as soon as it is certain to reach `limit` (costs only grow along a path, so the
+/// smallest value in a row divided by the length is a lower bound on the final result).
+fn dtw(tp: &[P], th: &[P], qp: &[P], qh: &[P], qw: &[f64], limit: f64) -> f64 {
     let n = tp.len();
     let mut prev = vec![f64::INFINITY; n];
     let mut cur = vec![f64::INFINITY; n];
@@ -191,6 +193,7 @@ fn dtw(tp: &[P], th: &[P], qp: &[P], qh: &[P], qw: &[f64]) -> f64 {
         cur.iter_mut().for_each(|v| *v = f64::INFINITY);
         let lo = i.saturating_sub(WINDOW);
         let hi = (i + WINDOW).min(n - 1);
+        let mut row_min = f64::INFINITY;
         for j in lo..=hi {
             let c = dist(tp[i], qp[j]) + qw[j] * (1.0 - (th[i].0 * qh[j].0 + th[i].1 * qh[j].1));
             let best = if i == 0 && j == 0 {
@@ -209,6 +212,10 @@ fn dtw(tp: &[P], th: &[P], qp: &[P], qh: &[P], qw: &[f64]) -> f64 {
                 m
             };
             cur[j] = c + best;
+            row_min = row_min.min(cur[j]);
+        }
+        if row_min / n as f64 >= limit {
+            return f64::INFINITY;
         }
         std::mem::swap(&mut prev, &mut cur);
     }
@@ -270,27 +277,56 @@ pub fn decode(
         if len_g > 1.7 * len_t + 1.5 || len_g < 0.6 * len_t - 1.0 {
             continue;
         }
+        // The cost is a sum of terms that cannot be negative, minus the word's frequency bonus. Once `max`
+        // candidates are held, a word whose cost cannot get below the worst of them is skipped without the
+        // expensive steps, which leaves the result unchanged. The ends of the resampled template are the
+        // template's own first and last points.
+        let prior = 0.3 * e.zipf as f64 * std::f64::consts::LN_10;
+        let limit = if best.len() >= max {
+            best[max - 1].cost
+        } else {
+            f64::INFINITY
+        };
+        let s = dist(start, pts[0]);
+        let en = dist(end, pts[pts.len() - 1]);
+        let ends = 0.5 * (s * s + en * en) / 0.25;
+        if ends - prior >= limit {
+            continue;
+        }
         let (qp, seg) = resample(&pts, N);
+        let shape = 0.5 * (mean_shape(&gp, &qp) / 0.5).powi(2);
+        let rest = shape + ends - prior;
+        if rest >= limit {
+            continue;
+        }
+        // loc must stay below this for the word to beat the worst held candidate.
+        let loc_limit = if limit.is_finite() {
+            0.34 * (2.0 * (limit - rest)).sqrt()
+        } else {
+            f64::INFINITY
+        };
         let qh = headings(&qp);
         let qw: Vec<f64> = seg
             .iter()
             .map(|&j| if flick[j] { W_FLICK } else { W_PLAIN })
             .collect();
-        let s = dist(start, qp[0]);
-        let en = dist(end, qp[N - 1]);
-        let shape = mean_shape(&gp, &qp);
-        let loc = dtw(&gp, &gh, &qp, &qh, &qw);
-        let ends = s * s + en * en;
-        let cost = 0.5 * (loc / 0.34).powi(2) + 0.5 * (shape / 0.5).powi(2) + 0.5 * ends / 0.25
-            - 0.3 * e.zipf as f64 * std::f64::consts::LN_10;
-        best.push(Candidate {
-            word: e.word.clone(),
-            cost,
-        });
-        if best.len() > 4 * max.max(8) {
-            best.sort_by(|a, b| a.cost.total_cmp(&b.cost));
-            best.truncate(max);
+        let loc = dtw(&gp, &gh, &qp, &qh, &qw, loc_limit);
+        if !loc.is_finite() {
+            continue;
         }
+        let cost = 0.5 * (loc / 0.34).powi(2) + rest;
+        if cost >= limit {
+            continue;
+        }
+        let at = best.partition_point(|c| c.cost <= cost);
+        best.insert(
+            at,
+            Candidate {
+                word: e.word.clone(),
+                cost,
+            },
+        );
+        best.truncate(max);
     }
     best.sort_by(|a, b| a.cost.total_cmp(&b.cost));
     best.truncate(max);

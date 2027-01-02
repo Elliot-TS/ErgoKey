@@ -84,14 +84,14 @@ pub fn unsafe_text(t: &str) -> Option<&'static str> {
     None
 }
 
-fn check_text(what: &str, t: &str) -> Result<(), LayoutError> {
+pub(crate) fn check_text(what: &str, t: &str) -> Result<(), LayoutError> {
     match unsafe_text(t) {
         Some(why) => Err(LayoutError::Invalid(format!("{what} {why}"))),
         None => Ok(()),
     }
 }
 
-fn check_name(what: &str, t: &str) -> Result<(), LayoutError> {
+pub(crate) fn check_name(what: &str, t: &str) -> Result<(), LayoutError> {
     if t.chars().count() > MAX_NAME_CHARS || t.chars().any(|c| c.is_control() || is_hidden(c)) {
         return Err(LayoutError::Invalid(format!(
             "{what} must be at most {MAX_NAME_CHARS} visible characters"
@@ -100,7 +100,7 @@ fn check_name(what: &str, t: &str) -> Result<(), LayoutError> {
     Ok(())
 }
 
-fn check_range(what: &str, v: f64, lo: f64, hi: f64) -> Result<(), LayoutError> {
+pub(crate) fn check_range(what: &str, v: f64, lo: f64, hi: f64) -> Result<(), LayoutError> {
     if v.is_finite() && v >= lo && v <= hi {
         Ok(())
     } else {
@@ -125,6 +125,25 @@ pub enum Action {
     End,
     PageUp,
     PageDown,
+    /// Open the menu fan (alternative words, Fit, Settings).
+    Menu,
+    /// Delete the word before the cursor.
+    DeleteWord,
+    /// Editing commands, the editor's own: select all, cut, copy, paste, undo, redo.
+    SelectAll,
+    Cut,
+    Copy,
+    Paste,
+    Undo,
+    Redo,
+    /// Keep shift on until it is pressed again.
+    CapsLock,
+    /// Switch to the next input method.
+    NextKeyboard,
+    /// Hide the keyboard.
+    HideKeyboard,
+    /// Hand over to the system's voice input method. ErgoKey never handles audio itself.
+    VoiceInput,
     /// Switch to the named layer; `"base"` is the top-level keys.
     Layer(String),
 }
@@ -149,6 +168,83 @@ pub struct Key {
     pub y: f64,
     pub tap: Label,
     pub swipes: Vec<Swipe>,
+    /// What holding the key does: `None` is the default (a space key opens the menu, a backspace key deletes
+    /// the last word, every other key does nothing), `Some(Label::None)` is nothing at all.
+    pub hold: Option<Label>,
+}
+
+impl Key {
+    /// What a long press on this key does, with the default applied.
+    pub fn hold_label(&self) -> Label {
+        match &self.hold {
+            Some(l) => l.clone(),
+            None if self.tap == Label::Text(" ".into()) => Label::Action(Action::Menu),
+            None if self.tap == Label::Action(Action::Backspace) => {
+                Label::Action(Action::DeleteWord)
+            }
+            None if self.tap == Label::Action(Action::Shift) => Label::Action(Action::CapsLock),
+            None => Label::None,
+        }
+    }
+}
+
+impl Action {
+    /// The name used in files, with `layer:NAME` for a layer switch.
+    pub fn id(&self) -> String {
+        match self {
+            Action::Backspace => "backspace".into(),
+            Action::Shift => "shift".into(),
+            Action::Left => "left".into(),
+            Action::Right => "right".into(),
+            Action::Up => "up".into(),
+            Action::Down => "down".into(),
+            Action::Home => "home".into(),
+            Action::End => "end".into(),
+            Action::PageUp => "pageUp".into(),
+            Action::PageDown => "pageDown".into(),
+            Action::Menu => "menu".into(),
+            Action::DeleteWord => "deleteWord".into(),
+            Action::SelectAll => "selectAll".into(),
+            Action::Cut => "cut".into(),
+            Action::Copy => "copy".into(),
+            Action::Paste => "paste".into(),
+            Action::Undo => "undo".into(),
+            Action::Redo => "redo".into(),
+            Action::CapsLock => "capsLock".into(),
+            Action::NextKeyboard => "nextKeyboard".into(),
+            Action::HideKeyboard => "hideKeyboard".into(),
+            Action::VoiceInput => "voiceInput".into(),
+            Action::Layer(n) => format!("layer:{n}"),
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Action> {
+        Some(match id {
+            "backspace" => Action::Backspace,
+            "shift" => Action::Shift,
+            "left" => Action::Left,
+            "right" => Action::Right,
+            "up" => Action::Up,
+            "down" => Action::Down,
+            "home" => Action::Home,
+            "end" => Action::End,
+            "pageUp" => Action::PageUp,
+            "pageDown" => Action::PageDown,
+            "menu" => Action::Menu,
+            "deleteWord" => Action::DeleteWord,
+            "selectAll" => Action::SelectAll,
+            "cut" => Action::Cut,
+            "copy" => Action::Copy,
+            "paste" => Action::Paste,
+            "undo" => Action::Undo,
+            "redo" => Action::Redo,
+            "capsLock" => Action::CapsLock,
+            "nextKeyboard" => Action::NextKeyboard,
+            "hideKeyboard" => Action::HideKeyboard,
+            "voiceInput" => Action::VoiceInput,
+            other => Action::Layer(other.strip_prefix("layer:")?.to_string()),
+        })
+    }
 }
 
 /// One page of keys: the base page or a named layer.
@@ -198,6 +294,13 @@ impl std::error::Error for LayoutError {}
 
 // ---- raw serde shapes -------------------------------------------------
 
+/// Just enough of a file to tell which version it is.
+#[derive(Deserialize)]
+struct Head {
+    format: String,
+    version: i64,
+}
+
 #[derive(Deserialize)]
 struct RawLayout {
     format: String,
@@ -236,6 +339,15 @@ struct RawKey {
     tap: Option<RawLabel>,
     #[serde(default)]
     swipes: Vec<RawSwipe>,
+    #[serde(default, deserialize_with = "de_hold")]
+    hold: Option<Option<RawLabel>>,
+}
+
+/// Absent means the default; `null` means nothing; a label means that label.
+pub(crate) fn de_hold<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<Option<RawLabel>>, D::Error> {
+    Ok(Some(Option::deserialize(d)?))
 }
 
 #[derive(Deserialize)]
@@ -246,7 +358,7 @@ struct RawSwipe {
 
 #[derive(Deserialize)]
 #[serde(untagged)]
-enum RawLabel {
+pub(crate) enum RawLabel {
     Text(String),
     Accent {
         accent: String,
@@ -258,7 +370,7 @@ enum RawLabel {
     },
 }
 
-fn convert_label(raw: Option<RawLabel>) -> Result<Label, LayoutError> {
+pub(crate) fn convert_label(raw: Option<RawLabel>) -> Result<Label, LayoutError> {
     Ok(match raw {
         None => Label::None,
         Some(RawLabel::Text(s)) => {
@@ -281,6 +393,18 @@ fn convert_label(raw: Option<RawLabel>) -> Result<Label, LayoutError> {
             "end" => Action::End,
             "pageUp" => Action::PageUp,
             "pageDown" => Action::PageDown,
+            "menu" => Action::Menu,
+            "deleteWord" => Action::DeleteWord,
+            "selectAll" => Action::SelectAll,
+            "cut" => Action::Cut,
+            "copy" => Action::Copy,
+            "paste" => Action::Paste,
+            "undo" => Action::Undo,
+            "redo" => Action::Redo,
+            "capsLock" => Action::CapsLock,
+            "nextKeyboard" => Action::NextKeyboard,
+            "hideKeyboard" => Action::HideKeyboard,
+            "voiceInput" => Action::VoiceInput,
             "layer" => {
                 let name = layer.ok_or_else(|| {
                     LayoutError::Invalid("layer action without a \"layer\" name".into())
@@ -328,6 +452,10 @@ fn convert_keys(raw: Vec<RawKey>) -> Result<Vec<Key>, LayoutError> {
                 y: k.y,
                 tap: convert_label(k.tap)?,
                 swipes,
+                hold: match k.hold {
+                    None => None,
+                    Some(h) => Some(convert_label(h)?),
+                },
             })
         })
         .collect()
@@ -366,6 +494,12 @@ impl Layout {
                 "layout file is larger than {} KiB",
                 MAX_FILE_BYTES / 1024
             )));
+        }
+        // A version 2 package is read as a package and flattened with its default mapping.
+        if let Ok(head) = serde_json::from_str::<Head>(json) {
+            if head.format == "thumb-keyboard" && head.version == 2 {
+                return crate::package::Package::parse(json)?.layout(None);
+            }
         }
         let raw: RawLayout =
             serde_json::from_str(json).map_err(|e| LayoutError::Json(e.to_string()))?;
@@ -421,7 +555,9 @@ impl Layout {
         let pages = std::iter::once(&self.base).chain(self.layers.values());
         for page in pages {
             for k in &page.keys {
-                let labels = std::iter::once(&k.tap).chain(k.swipes.iter().map(|s| &s.label));
+                let labels = std::iter::once(&k.tap)
+                    .chain(k.swipes.iter().map(|s| &s.label))
+                    .chain(k.hold.iter());
                 for l in labels {
                     let text = match l {
                         Label::Text(t) => t,
@@ -467,7 +603,7 @@ impl ValidationReport {
     pub fn has_errors(&self) -> bool {
         self.had_error
     }
-    fn add(&mut self, severity: Severity, message: String) {
+    pub(crate) fn add(&mut self, severity: Severity, message: String) {
         if severity == Severity::Error {
             self.had_error = true;
         }
@@ -493,7 +629,7 @@ fn describe(name: &str) -> String {
     }
 }
 
-fn angle_gap(a: f64, b: f64) -> f64 {
+pub(crate) fn angle_gap(a: f64, b: f64) -> f64 {
     let d = (a - b).rem_euclid(360.0);
     d.min(360.0 - d)
 }
@@ -541,6 +677,7 @@ impl Layout {
             for k in &page.keys {
                 targets.push(&k.tap);
                 targets.extend(k.swipes.iter().map(|s| &s.label));
+                targets.extend(k.hold.iter());
             }
             let mut goes_to_base = false;
             for l in targets {
@@ -589,10 +726,15 @@ impl Page {
     ///
     /// Returns `None` if `key` is out of range.
     pub fn resolve(&self, key: usize, dx: f64, dy: f64) -> Option<&Label> {
+        self.resolve_with(key, dx, dy, self.swipe_threshold)
+    }
+
+    /// [`resolve`](Self::resolve) with a different dart distance (the fit scales it).
+    pub fn resolve_with(&self, key: usize, dx: f64, dy: f64, threshold: f64) -> Option<&Label> {
         let k = self.keys.get(key)?;
         let moved = dx.hypot(dy);
         // Written so that NaN, zero movement and a zero threshold all give the tap.
-        if k.swipes.is_empty() || !(moved >= self.swipe_threshold && moved > 0.0) {
+        if k.swipes.is_empty() || !(moved >= threshold && moved > 0.0) {
             return Some(&k.tap);
         }
         let dir = dy.atan2(dx).to_degrees();
