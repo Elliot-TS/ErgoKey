@@ -15,11 +15,11 @@ import uniffi.ergokey_ffi.inspectLayout
  */
 object LayoutStore {
     val BUNDLED = listOf("QWERTY.json", "12-key.json")
-    const val MAX_CUSTOM = 8
+    const val MAX_CUSTOM = 16
     /** Same limit as the core's `MAX_FILE_BYTES`; the core enforces it again. */
     const val MAX_BYTES = 256 * 1024
 
-    private val CUSTOM = Regex("custom-[1-8]\\.json")
+    private val CUSTOM = Regex("custom-([1-9]|1[0-6])\\.json")
     private val SHORT = mapOf("QWERTY.json" to "Q", "12-key.json" to "12")
     private val TITLE = mapOf("QWERTY.json" to "QWERTY (with numbers layer)", "12-key.json" to "12 keys")
 
@@ -161,7 +161,7 @@ object LayoutStore {
         }
         val m = Meta(
             stamp,
-            if (n.isNotEmpty()) "$n (imported)" else "Imported layout",
+            if (n.isNotEmpty()) n else "Unnamed keyboard",
             if (n.isNotEmpty()) String(Character.toChars(n.codePointAt(0))).uppercase(java.util.Locale.ROOT) else "\u2605",
         )
         synchronized(metaCache) { metaCache[name] = m }
@@ -192,6 +192,27 @@ object LayoutStore {
         } catch (e: Exception) {
             tmp.delete()
             null
+        }
+    }
+
+    /**
+     * Save an edited keyboard over one of the person's own (the core has already checked it). Their own mapping files
+     * for it are folded into the file by the editor, so they are removed; the fit and the chosen mapping stay.
+     */
+    fun replace(context: Context, name: String, text: String): Boolean {
+        if (!CUSTOM.matches(name) || !file(context, name).isFile || text.length > MAX_BYTES) return false
+        val d = dir(context)
+        val tmp = File(d, "$name.tmp")
+        return try {
+            tmp.outputStream().use { it.write(text.toByteArray(Charsets.UTF_8)); it.fd.sync() }
+            if (tmp.renameTo(file(context, name))) {
+                deleteUserMappings(context, name)
+                synchronized(metaCache) { metaCache.remove(name) }
+                true
+            } else false.also { tmp.delete() }
+        } catch (e: Exception) {
+            tmp.delete()
+            false
         }
     }
 

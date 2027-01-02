@@ -35,6 +35,9 @@
             android:name=".AboutActivity"
             android:exported="false" />
         <activity
+            android:name=".LayoutEditActivity"
+            android:exported="false" />
+        <activity
             android:name=".MappingActivity"
             android:exported="false" />
         <activity

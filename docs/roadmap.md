@@ -89,7 +89,7 @@ Needs M2-10 and M2-11. Not a shape editor: keys never move.
 *Done when: a person can make a keyboard shape of their own on the phone from any keyboard, and it cannot produce a file the import would refuse.* Decision [0012](decisions/0012-the-layout-editor-edits-copies-of-the-shape.md).
 - M10-1 Decision 0012 *(done)*
 - M10-2 Core edit operations on a package's geometry: move, add, delete, key size, swipe threshold, dart directions, copy and rename, every edit checked like an import and undone on failure *(done: `Package::move_key` and friends, tests in `tests/package.rs`)*
-- M10-3 Layout editor screen: drag keys at real size, add and delete, size, undo and redo
+- M10-3 Layout editor screen: drag keys at real size, add and delete, size, undo and redo *(done: `LayoutEditActivity`, opened by Shape on each keyboard in the picker; up to 16 keyboards of one's own and imported ones; saved as a new keyboard or over one's own)*
 - M10-4 Dart directions in the editor
 - M10-5 Library: make a keyboard from a copy, rename, duplicate, export
 

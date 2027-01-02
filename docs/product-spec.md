@@ -98,6 +98,9 @@ The layout file is never modified; fit lives in settings. Maths: [architecture Â
 - The **fit belongs to the keyboard and the hand**: each keyboard remembers its own fit. Switching only the mapping keeps the fit. Other settings are app-wide.
 - A **character mapping editor** (roadmap M8) changes what keys do, never where they are. Tap a key to change its tap, flick toward a dart to change that dart, hold a key to set its long press. Each opens a small dialog for that one thing: type text, do an action (backspace, shift, cursor keys, menu, a page switch) or nothing. Holding a key does its long press instead of the tap; a space key's default long press opens the menu.
 
+### Editing a shape
+On each keyboard in the picker, **Shape** opens the layout editor ([decision 0012](decisions/0012-the-layout-editor-edits-copies-of-the-shape.md)): the keys at the size they really are on this phone (anchored to the bottom right like the keyboard), a faint 10 mm grid and the reference screen's outline. Drag a key to move it (it snaps to half a millimetre); a move that would overlap another key is refused and the key stays. Arrows nudge the chosen key by half a millimetre, **Add key** puts a key where you tap, **Delete** removes the chosen key (its labels go with it), **Size** changes the key size and the flick distance of the page, **Fit** zooms to the keys, and Undo and Redo walk back through the changes. Save makes a keyboard of one's own (up to 16 with imported ones) or replaces one of them; presets are never changed. Leaving with unsaved changes asks first.
+
 ## 7. Tutorial and practice
 
 Skippable; reachable from settings. For QWERTY: tap and swipe. For dart layouts: tap, then dart (target prompts: "flick down-left on **e** to type **w**"), then swipe a word. Practice area shows the same preview bubbles as the real keyboard. Content is generated from the active layout so it stays correct for imports.

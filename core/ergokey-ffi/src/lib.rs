@@ -1271,6 +1271,49 @@ mod mapping_tests {
         "xyz":{"name":"XYZ","pages":{"base":{"a1":{"tap":"x"},"a2":{"tap":"y"}}}}}}}"#;
 
     #[test]
+    fn the_layout_editor_edits_undoes_and_saves_only_valid_files() {
+        let ed = LayoutEditor::new(V2.into(), vec![]).unwrap();
+        assert!(!ed.can_undo() && !ed.can_redo());
+        ed.checkpoint();
+        ed.move_key("base".into(), "a1".into(), 10.0, 20.0).unwrap();
+        assert!(ed.can_undo());
+        assert_eq!(ed.view("base".into()).keys[0].y, 20.0);
+        // refused: nothing changes, and the reason is given
+        assert!(ed.move_key("base".into(), "a1".into(), 30.0, 10.0).is_err());
+        assert_eq!(ed.view("base".into()).keys[0].y, 20.0);
+        assert!(ed.undo());
+        assert_eq!(ed.view("base".into()).keys[0].y, 10.0);
+        assert!(ed.can_redo() && ed.redo());
+        assert_eq!(ed.view("base".into()).keys[0].y, 20.0);
+        assert!(!ed.redo());
+        // a change after an undo drops the redo list
+        assert!(ed.undo());
+        ed.checkpoint();
+        ed.add_key("base".into(), 50.0, 10.0).unwrap();
+        assert!(!ed.can_redo());
+        assert_eq!(ed.view("base".into()).keys.len(), 3);
+        // labelled darts lost by cutting a key's darts
+        let v = "a1".to_string();
+        ed.set_darts("base".into(), v.clone(), vec![0.0, 90.0])
+            .unwrap();
+        assert_eq!(
+            ed.darts_lost("base".into(), v, 0),
+            0,
+            "no labels on the new darts"
+        );
+        // the file is valid and reads back as the same keyboard
+        let text = ed.file().unwrap();
+        let again = LayoutEditor::new(text.clone(), vec![]).unwrap();
+        assert_eq!(again.view("base".into()).keys.len(), 3);
+        // saved under another id and name
+        let copy = ed.file_as("my-1".into(), "Mine".into()).unwrap();
+        let c = LayoutEditor::new(copy, vec![]).unwrap();
+        assert_eq!((c.id().as_str(), c.name().as_str()), ("my-1", "Mine"));
+        assert!(ed.file_as("bad id".into(), "x".into()).is_err());
+        assert!(ed.file_as("ok".into(), "bad\nname".into()).is_err());
+    }
+
+    #[test]
     fn return_is_an_action_in_the_editor_and_a_newline_in_the_file() {
         let ed = MappingEditor::new(V2.into(), vec![]).unwrap();
         ed.duplicate("abc".into(), "user-1".into(), "Mine".into())
@@ -1409,6 +1452,296 @@ pub struct PageInfo {
 #[derive(uniffi::Object)]
 pub struct MappingEditor {
     pkg: std::sync::Mutex<Package>,
+}
+
+/// One key of a page as the shape editor draws it.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ShapeKey {
+    pub id: String,
+    pub x: f64,
+    pub y: f64,
+    /// What the key types (the default mapping's tap), to help tell keys apart.
+    pub caption: String,
+    /// Dart directions in degrees.
+    pub darts: Vec<f64>,
+}
+
+/// A page's shape.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ShapeView {
+    pub key_diameter: f64,
+    pub swipe_threshold: f64,
+    pub keys: Vec<ShapeKey>,
+}
+
+const UNDO_STEPS: usize = 50;
+
+/// Edits the shape of a keyboard (decision 0012). Every change is checked by the core and refused, leaving
+/// everything as it was, if it would make a file the import would refuse. Undo and redo keep snapshots of the
+/// package text; `checkpoint` is called by the shell before a gesture (a drag is many moves and one undo step).
+#[derive(uniffi::Object)]
+pub struct LayoutEditor {
+    pkg: std::sync::Mutex<Package>,
+    undo: std::sync::Mutex<Vec<String>>,
+    redo: std::sync::Mutex<Vec<String>>,
+}
+
+#[uniffi::export]
+impl LayoutEditor {
+    /// From a keyboard file and the person's own mapping files for it, which become mappings inside it.
+    #[uniffi::constructor]
+    pub fn new(
+        layout_json: String,
+        user_mappings: Vec<String>,
+    ) -> Result<Arc<LayoutEditor>, EngineError> {
+        let pkg = Package::with_user_mappings(&layout_json, &user_mappings).map_err(edit_err)?;
+        Ok(Arc::new(LayoutEditor {
+            pkg: std::sync::Mutex::new(pkg),
+            undo: std::sync::Mutex::new(vec![]),
+            redo: std::sync::Mutex::new(vec![]),
+        }))
+    }
+
+    pub fn name(&self) -> String {
+        self.pkg.lock().unwrap().name.clone().unwrap_or_default()
+    }
+
+    pub fn id(&self) -> String {
+        self.pkg.lock().unwrap().id.clone()
+    }
+
+    /// Reference screen size in millimetres: width, height.
+    pub fn screen_mm(&self) -> Vec<f64> {
+        let p = self.pkg.lock().unwrap();
+        vec![p.screen.width, p.screen.height]
+    }
+
+    /// The pages, base first, with the text to show on their tab.
+    pub fn pages(&self) -> Vec<PageInfo> {
+        let p = self.pkg.lock().unwrap();
+        let mut v = vec![PageInfo {
+            id: "base".into(),
+            title: "abc".into(),
+        }];
+        for (id, page) in &p.layers {
+            v.push(PageInfo {
+                id: id.clone(),
+                title: shown(&page.name.clone().unwrap_or_else(|| id.clone())),
+            });
+        }
+        v
+    }
+
+    pub fn view(&self, page: String) -> ShapeView {
+        let p = self.pkg.lock().unwrap();
+        let geo = if page == "base" {
+            Some(&p.base)
+        } else {
+            p.layers.get(&page)
+        };
+        let Some(geo) = geo else {
+            return ShapeView {
+                key_diameter: 0.0,
+                swipe_threshold: 0.0,
+                keys: vec![],
+            };
+        };
+        let layout = p.layout(None).ok();
+        let captions: Vec<String> = layout
+            .as_ref()
+            .map(|l| {
+                let page = if page == "base" {
+                    Some(&l.base)
+                } else {
+                    l.layers.get(&page)
+                };
+                page.map(|pg| pg.keys.iter().map(|k| caption(l, &k.tap)).collect())
+                    .unwrap_or_default()
+            })
+            .unwrap_or_default();
+        ShapeView {
+            key_diameter: geo.key_diameter,
+            swipe_threshold: geo.swipe_threshold,
+            keys: geo
+                .keys
+                .iter()
+                .enumerate()
+                .map(|(i, k)| ShapeKey {
+                    id: k.id.clone(),
+                    x: k.x,
+                    y: k.y,
+                    caption: captions.get(i).cloned().unwrap_or_default(),
+                    darts: k.darts.clone(),
+                })
+                .collect(),
+        }
+    }
+
+    /// What is wrong with the keyboard as it is now (errors only; an empty list means it can be saved).
+    pub fn problems(&self) -> Vec<String> {
+        self.pkg
+            .lock()
+            .unwrap()
+            .validate()
+            .issues
+            .iter()
+            .filter(|i| i.severity == ergokey_core::layout::Severity::Error)
+            .map(|i| shown(&i.message))
+            .collect()
+    }
+
+    /// Remember the keyboard as it is, so the next change can be undone. Call before a gesture.
+    pub fn checkpoint(&self) {
+        let now = self.pkg.lock().unwrap().to_json();
+        let mut u = self.undo.lock().unwrap();
+        if u.last() != Some(&now) {
+            u.push(now);
+            if u.len() > UNDO_STEPS {
+                u.remove(0);
+            }
+            self.redo.lock().unwrap().clear();
+        }
+    }
+
+    pub fn can_undo(&self) -> bool {
+        !self.undo.lock().unwrap().is_empty()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.redo.lock().unwrap().is_empty()
+    }
+
+    pub fn undo(&self) -> bool {
+        self.step(true)
+    }
+
+    pub fn redo(&self) -> bool {
+        self.step(false)
+    }
+
+    pub fn move_key(&self, page: String, key: String, x: f64, y: f64) -> Result<(), EngineError> {
+        self.pkg
+            .lock()
+            .unwrap()
+            .move_key(&page, &key, x, y)
+            .map_err(edit_err)
+    }
+
+    pub fn add_key(&self, page: String, x: f64, y: f64) -> Result<String, EngineError> {
+        self.pkg
+            .lock()
+            .unwrap()
+            .add_key(&page, x, y)
+            .map_err(edit_err)
+    }
+
+    pub fn delete_key(&self, page: String, key: String) -> Result<(), EngineError> {
+        self.pkg
+            .lock()
+            .unwrap()
+            .delete_key(&page, &key)
+            .map_err(edit_err)
+    }
+
+    pub fn set_key_diameter(&self, page: String, mm: f64) -> Result<(), EngineError> {
+        self.pkg
+            .lock()
+            .unwrap()
+            .set_key_diameter(&page, mm)
+            .map_err(edit_err)
+    }
+
+    pub fn set_swipe_threshold(&self, page: String, mm: f64) -> Result<(), EngineError> {
+        self.pkg
+            .lock()
+            .unwrap()
+            .set_swipe_threshold(&page, mm)
+            .map_err(edit_err)
+    }
+
+    pub fn set_darts(
+        &self,
+        page: String,
+        key: String,
+        angles: Vec<f64>,
+    ) -> Result<(), EngineError> {
+        self.pkg
+            .lock()
+            .unwrap()
+            .set_darts(&page, &key, &angles)
+            .map_err(edit_err)
+    }
+
+    /// How many labelled darts of a key (in any mapping) would be lost by giving it only `count` darts.
+    pub fn darts_lost(&self, page: String, key: String, count: u32) -> u32 {
+        let p = self.pkg.lock().unwrap();
+        let mut lost = 0;
+        for m in p.mappings.values() {
+            if let Some(e) = m.pages.get(&page).and_then(|e| e.get(&key)) {
+                lost += e
+                    .darts
+                    .iter()
+                    .skip(count as usize)
+                    .filter(|l| **l != Label::None)
+                    .count() as u32;
+            }
+        }
+        lost
+    }
+
+    pub fn rename(&self, name: String) -> Result<(), EngineError> {
+        self.pkg.lock().unwrap().rename(&name).map_err(edit_err)
+    }
+
+    /// The keyboard as a file, to save. Refused if it does not pass the import checks as it stands.
+    pub fn file(&self) -> Result<String, EngineError> {
+        let text = self.pkg.lock().unwrap().to_json();
+        let again = Package::parse(&text).map_err(edit_err)?;
+        if again.validate().has_errors() {
+            return Err(EngineError::BadLayout {
+                reason: "the keyboard has errors".into(),
+            });
+        }
+        Ok(text)
+    }
+
+    /// The same keyboard under a new id and name (for saving an edited preset as one's own).
+    pub fn file_as(&self, id: String, name: String) -> Result<String, EngineError> {
+        let copy = self
+            .pkg
+            .lock()
+            .unwrap()
+            .copy_as(&id, &name)
+            .map_err(edit_err)?;
+        let text = copy.to_json();
+        let again = Package::parse(&text).map_err(edit_err)?;
+        if again.validate().has_errors() {
+            return Err(EngineError::BadLayout {
+                reason: "the keyboard has errors".into(),
+            });
+        }
+        Ok(text)
+    }
+}
+
+impl LayoutEditor {
+    fn step(&self, back: bool) -> bool {
+        let (from, to) = if back {
+            (&self.undo, &self.redo)
+        } else {
+            (&self.redo, &self.undo)
+        };
+        let Some(text) = from.lock().unwrap().pop() else {
+            return false;
+        };
+        let Ok(pkg) = Package::parse(&text) else {
+            return false;
+        };
+        let mut cur = self.pkg.lock().unwrap();
+        to.lock().unwrap().push(cur.to_json());
+        *cur = pkg;
+        true
+    }
 }
 
 fn edit_err(e: ergokey_core::layout::LayoutError) -> EngineError {
