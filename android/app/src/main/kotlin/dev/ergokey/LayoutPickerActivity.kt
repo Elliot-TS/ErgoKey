@@ -71,6 +71,11 @@ class LayoutPickerActivity : Activity() {
         fill()
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (::list.isInitialized) fill() // a shape saved on the edit screen shows up, and the keyboard in use is marked
+    }
+
     /** Searching only hides rows; engines and previews are built once per list change, not per keystroke. */
     private fun applyQuery() {
         for ((file, v) in rows) {
@@ -89,10 +94,10 @@ class LayoutPickerActivity : Activity() {
             list.addView(ui.section("Presets"), ui.lp(top = 4))
             presets.forEach { f -> val v = row(f, f == current); rows.add(f to v); list.addView(v, ui.lp(bottom = 8)) }
         }
-        list.addView(ui.section("Imported"), ui.lp(top = 12))
+        list.addView(ui.section("Mine and imported"), ui.lp(top = 12))
         if (imported.isEmpty()) {
             list.addView(
-                ui.text("Nothing imported yet. Import a layout file to add one (up to ${LayoutStore.MAX_CUSTOM}).", 13f, theme.textDim),
+                ui.text("None yet. Make one with Edit shape on any keyboard, or import a layout file (up to ${LayoutStore.MAX_CUSTOM} in all).", 13f, theme.textDim),
                 ui.lp(top = 2, side = 8),
             )
         }
@@ -103,8 +108,7 @@ class LayoutPickerActivity : Activity() {
     private fun row(file: String, selected: Boolean): View {
         val engine = LayoutStore.engine(this, file)
         val card = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+            orientation = LinearLayout.VERTICAL
             background = android.graphics.drawable.GradientDrawable().apply {
                 setColor(theme.panel)
                 cornerRadius = ui.dp(16).toFloat()
@@ -113,21 +117,24 @@ class LayoutPickerActivity : Activity() {
             setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10))
             if (engine != null) setOnClickListener { Prefs.setLayoutFile(this@LayoutPickerActivity, file); finish() } // a broken file cannot be chosen
         }
-        card.addView(ShapePreview(this, engine, theme), LinearLayout.LayoutParams(ui.dp(64), ui.dp(64)).apply { marginEnd = ui.dp(12) })
+        val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        head.addView(ShapePreview(this, engine, theme), LinearLayout.LayoutParams(ui.dp(64), ui.dp(64)).apply { marginEnd = ui.dp(12) })
         val detail = try {
             engine?.let { "%d keys · %.1f mm keys".format(java.util.Locale.ROOT, it.keys("base").size, it.keyDiameter("base")) } ?: "Cannot be loaded"
         } catch (e: Exception) { "Cannot be loaded" }
-        card.addView(ui.labels(LayoutStore.title(this, file), if (selected) "In use · $detail" else detail), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        head.addView(ui.labels(LayoutStore.title(this, file), if (selected) "In use · $detail" else detail), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        card.addView(head)
         val maps = LayoutStore.mappings(this, file)
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun action(label: String, description: String = label, onClick: () -> Unit) =
+            actions.addView(ui.button(label, onClick = onClick).apply { minWidth = 0; minimumWidth = 0; contentDescription = description }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = ui.dp(6) })
         if (engine != null) {
-            card.addView(ui.button("Edit keys") { startActivity(Intent(this, MappingActivity::class.java).putExtra(MappingActivity.EXTRA_LAYOUT, file)) }.apply { minWidth = 0; minimumWidth = 0 })
+            action("Keys", "Edit keys") { startActivity(Intent(this, MappingActivity::class.java).putExtra(MappingActivity.EXTRA_LAYOUT, file)) }
+            action("Shape", "Edit shape") { startActivity(Intent(this, LayoutEditActivity::class.java).putExtra(LayoutEditActivity.EXTRA_LAYOUT, file)) }
         }
-        if (maps.size > 1) {
-            card.addView(ui.button("Mapping") { chooseMapping(file, maps) }.apply { minWidth = 0; minimumWidth = 0 })
-        }
-        if (!LayoutStore.isBundled(file)) {
-            card.addView(ui.button("Delete") { confirmDelete(file) }.apply { minWidth = 0; minimumWidth = 0 })
-        }
+        if (maps.size > 1) action("Mapping") { chooseMapping(file, maps) }
+        if (!LayoutStore.isBundled(file)) action("Delete") { confirmDelete(file) }
+        if (actions.childCount > 0) card.addView(actions, ui.lp(top = 8))
         return card
     }
 
@@ -203,7 +210,7 @@ class LayoutPickerActivity : Activity() {
             .setPositiveButton("Import") { _, _ ->
                 val saved = LayoutStore.saveNew(this, text)
                 if (saved == null) {
-                    info("Cannot import", "The layout could not be saved. You can keep up to ${LayoutStore.MAX_CUSTOM} imported layouts; delete one first.")
+                    info("Cannot import", "The layout could not be saved. You can keep up to ${LayoutStore.MAX_CUSTOM} keyboards of your own and imported ones; delete one first.")
                 } else {
                     Prefs.setLayoutFile(this, saved)
                     Toast.makeText(this, "Imported and selected", Toast.LENGTH_SHORT).show()
